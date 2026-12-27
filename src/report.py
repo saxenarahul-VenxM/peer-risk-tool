@@ -18,8 +18,10 @@ from matplotlib.figure import Figure
 FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"  # these fonts have ₹, √ and Σ; the PDF built-in ones do not
 INK, MUTED, LINE = (45, 27, 22), (111, 90, 80), (228, 212, 185)
 MAROON, CREAM = (123, 30, 58), (253, 240, 216)  # the title, as on the page
+SEAL = (205, 172, 183)  # a pale maroon
 matplotlib.rcParams["font.family"] = "DejaVu Serif"
 WIDTH = 180  # mm between the margins of an A4 page
+BOTTOM = 22  # mm kept free at the foot of each page, for the footer and the seal
 
 
 class Report(FPDF):
@@ -31,12 +33,26 @@ class Report(FPDF):
         for style, name in [("", "DejaVuSerif"), ("B", "DejaVuSerif-Bold"), ("I", "DejaVuSerif-Italic")]:
             self.add_font("body", style, FONTS / f"{name}.ttf")
         self.set_margins(15, 15)
-        self.set_auto_page_break(True, 18)
+        self.set_auto_page_break(True, BOTTOM)
         self.add_page()
 
     def footer(self):
+        self.draw_seal(185.5, 285)
         self.set_y(-12)
         self.write_line(f"{self.footer_text}  Page {self.page_no()} of {{nb}}", 6.5, colour=MUTED)
+
+    def draw_seal(self, x, y):
+        """The watermark: a round rupee seal, with its centre at x, y."""
+        with self.local_context(draw_color=SEAL, text_color=SEAL):
+            for radius, thickness in [(9.2, 0.5), (8.3, 0.25), (5, 0.25)]:
+                self.set_line_width(thickness)
+                self.circle(x, y, radius)
+            self.set_font("body", "B", 15)
+            self.text(x - self.get_string_width("₹") / 2, y + 2, "₹")
+            self.set_font("body", "B", 5.5)
+            for place, letter in enumerate("RISK TOOL"):  # each letter is turned a little further round the circle
+                with self.rotation(-20 * (place - 4), x, y):
+                    self.text(x - self.get_string_width(letter) / 2, y - 5.9, letter)
 
     def write_line(self, text, size, style="", colour=INK, gap=0.0, markdown=False):
         self.set_font("body", style, size)
@@ -144,7 +160,7 @@ def make_pdf(blocks, footer, colours=None, company=None):
     for place, (kind, content) in enumerate(blocks):
         if kind in (*HEADINGS, "table"):
             room = room_together(blocks[place:])
-            if room < 250 and pdf.get_y() + room > 279:  # 279 mm: where the footer's margin begins
+            if room < 250 and pdf.get_y() + room > pdf.h - BOTTOM:
                 pdf.add_page()
         getattr(pdf, f"draw_{kind}")(content)
     return bytes(pdf.output())
