@@ -152,12 +152,31 @@ def test_a_renamed_company_keeps_its_demerger(nse_list, monkeypatch):
     assert saved() == [("NEWNAME", "2026-01-05", 0), ("OLDNAME", "2026-03-05", 0)]
 
 
-def test_the_saved_list_stays_when_nse_refuses(monkeypatch, capsys):
+def test_the_saved_list_stays_when_nse_refuses(nse_list, monkeypatch, capsys):
+    nse_list(("KNOWN", "2026-01-05", None), ("SOON", "2026-01-20", None))
     before = saved()
-    asked = answer_with(monkeypatch, {"2026-01-07": OSError("refused"), "2026-01-06": OSError("refused")})
+    refused = {f"{day:%Y-%m-%d}": OSError("refused") for day in pd.bdate_range("2025-12-24", "2026-01-07")}
+    # One old file still answers, and it does not know the later events yet.
+    asked = answer_with(monkeypatch, {"2025-12-23": daily_file(), **refused})
     assert fetch_actions.update("2026-01-07") is False
     assert saved() == before and "refused" in capsys.readouterr().out
-    assert not any("PR070126" in address for address in asked)  # it gives up at the first refusal
+    assert len([address for address in asked if "/PR" in address and address[-8:-6] in ("12", "01")]) < 8  # it soon gives up
+
+
+def test_one_bad_file_does_not_stop_the_others(nse_list, monkeypatch):
+    nse_list(("KNOWN", "2026-01-05", None))
+    answer_with(monkeypatch, {"2026-01-06": OSError("refused"), "2026-01-07": daily_file(("NEW", "2026-01-09", "DEMERGER"))})
+    fetch_actions.update("2026-01-07")
+    assert saved() == [("KNOWN", "2026-01-05", 0), ("NEW", "2026-01-09", 0)]
+
+
+def test_events_of_days_when_nse_did_not_answer_are_found_later(nse_list, monkeypatch):
+    # AHEAD was known early. The days before it could not be read, and MISSED was announced in them.
+    nse_list(("KNOWN", "2026-01-05", None), ("AHEAD", "2026-01-16", None))
+    answer_with(monkeypatch, {"2026-01-09": daily_file(("MISSED", "2026-01-13", "DEMERGER"), ("AHEAD", "2026-01-16", "DEMERGER")),
+                              "2026-01-19": daily_file()})
+    fetch_actions.update("2026-01-19")
+    assert ("MISSED", "2026-01-13", 0) in saved()
 
 
 def test_the_real_list_holds_the_known_cases(monkeypatch):

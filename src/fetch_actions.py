@@ -54,9 +54,13 @@ def read_events(table, day):
 def merge(known, fresh, day):
     """A day's file replaces everything saved for later days, so an event whose date was moved is not kept twice.
     Events of the day itself stay, because NSE's file of that day often leaves them out."""
-    both = pd.DataFrame([*known[known["date"] <= day].values.tolist(), *fresh.values.tolist()], columns=demergers.COLUMNS)
-    repeated = both.assign(demerger=both["factor"].isna()).duplicated(["symbol", "date", "demerger"], keep="last")
-    return both[~repeated]
+    return without_repeats([*known[known["date"] <= day].values.tolist(), *fresh.values.tolist()])
+
+
+def without_repeats(rows):
+    """One row per event; the last one counts."""
+    table = pd.DataFrame(rows, columns=demergers.COLUMNS)
+    return table[~table.assign(demerger=table["factor"].isna()).duplicated(["symbol", "date", "demerger"], keep="last")]
 
 
 def rename(actions, changes):
@@ -71,19 +75,30 @@ def rename(actions, changes):
 
 
 def update(today=None):
-    """Read the files since the last saved event. If NSE refuses, the saved list stays. Returns whether it changed."""
+    """Read the newest daily files. If NSE refuses, the saved list stays. Returns whether the list changed."""
     today = today or f"{datetime.now(IST):%Y-%m-%d}"
     before = actions = demergers.load_actions()
     past = before.loc[before["date"] <= today, "date"]
-    start = past.max() if len(past) else pd.Timestamp(today) - pd.Timedelta(days=10)
-    try:
-        for day in pd.bdate_range(start, today).strftime("%Y-%m-%d"):
+    # Events are announced up to 15 days ahead, so going back that far also covers days when NSE did not answer.
+    start = pd.Timestamp(past.max() if len(past) else today) - pd.Timedelta(days=15)
+    failed = []
+    for day in pd.bdate_range(start, today).strftime("%Y-%m-%d"):
+        try:
             content = get(pd.Timestamp(day).strftime("archives/equities/bhavcopy/pr/PR%d%m%y.zip"))
             if content:
                 actions = merge(actions, read_events(read_zip(content), day), day)
+        except (OSError, ValueError, KeyError, StopIteration, zipfile.BadZipFile) as error:
+            failed.append(f"{day}: {error}")
+            if len(failed) == 3:
+                break
+    if failed:  # the files that did answer may be too old to know the latest events
+        actions = without_repeats([*before.values.tolist(), *actions.values.tolist()])
+    try:
         actions = rename(actions, get("content/equities/symbolchange.csv").decode("latin1"))
-    except (OSError, ValueError, KeyError, StopIteration, AttributeError, zipfile.BadZipFile) as error:
-        print("NSE did not answer everything, so the rest is tried again at the next update:", error)
+    except (OSError, ValueError, AttributeError) as error:
+        failed.append(f"list of renamed companies: {error}")
+    if failed:
+        print("NSE did not answer everything; the next update tries again:", *failed, sep="\n  ")
     actions = actions.astype({"factor": float}).sort_values(["date", "symbol"], ignore_index=True)
     new = set(map(tuple, actions.fillna(0).values)) - set(map(tuple, before.fillna(0).values))
     for symbol, date, factor in sorted(new):
