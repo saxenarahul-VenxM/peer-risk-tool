@@ -4,4 +4,4 @@ numpy>=2.0
 plotly>=6.0
 yfinance>=1.0
 requests>=2.32
-pytest>=8.0  # only for the tests
+pytest>=8.0  # only for the tests (Streamlit restarts the app when this file changes; edit it when src/ changes)
