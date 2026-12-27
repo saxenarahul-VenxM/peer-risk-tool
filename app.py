@@ -45,24 +45,25 @@ st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", la
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
 # the method notes at the bottom of the sidebar, a large company name on a band with a picture,
 # the peers switch after its text, the download button beside the menu, and the colours of the chosen peers and indices.
-PICTURE = b64encode((Path(__file__).parent / "src" / "banner.svg").read_bytes()).decode()
+PICTURE, PAPER = (b64encode((Path(__file__).parent / "src" / name).read_bytes()).decode() for name in ("banner.svg", "paper.svg"))
 st.html("""<style>
-    :root {--picture: url("data:image/svg+xml;base64,PICTURE")}
+    :root {--picture: url("data:image/svg+xml;base64,PICTURE"); --paper: url("data:image/svg+xml;base64,PAPER")}
+    .stApp, [data-testid="stHeader"] {background-image: var(--paper); background-blend-mode: multiply}
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
     [data-testid="stSidebarUserContent"] > div > .stVerticalBlock {min-height: calc(100vh - 8rem)}
     [data-testid="stLayoutWrapper"]:has(> .st-key-method) {margin-top: auto}
-    [class*="st-key-banner"] {background: #7b1e3a var(--picture) right 1.5rem bottom / auto 9.5rem no-repeat;
+    [class*="st-key-banner"] {background: var(--picture) right 1.5rem bottom / auto 9.5rem no-repeat, #7b1e3a var(--paper); background-blend-mode: normal, multiply;
         border-bottom: 10px solid #4d1024; padding: 1.25rem 24rem 1.25rem 1.5rem; min-height: 12rem; justify-content: center}
     [class*="st-key-banner"] :is(h1, h2, p) {color: #fdf0d8}
     .st-key-banner_results h1 {font-size: 1.1rem; font-weight: 400; padding: 0}
     .st-key-banner_results h2 {font-size: clamp(1.8rem, 3.4vw, 2.8rem); line-height: 1.15}
-    @media (max-width: 800px) {[class*="st-key-banner"] {padding: 1rem 1rem 8.5rem; background-size: auto 7.5rem; background-position: right 50% bottom}}
+    @media (max-width: 800px) {[class*="st-key-banner"] {padding: 1rem 1rem 8.5rem; background-size: auto 7.5rem, auto; background-position: right 50% bottom, 0 0}}
     [data-testid="stMainBlockContainer"]:has(.st-key-foot) {padding-bottom: 1rem}
     [data-testid="stMainBlockContainer"] > .stVerticalBlock:has(.st-key-foot) {min-height: calc(100vh - 6rem)}
     [data-testid="stLayoutWrapper"]:has(> .st-key-banner_start), .st-key-banner_start > [data-testid="stLayoutWrapper"] {flex: 1 0 auto; display: flex}
-    .st-key-banner_start {background-image: none; padding: 1.5rem}
-    .st-key-start_form {background: light-dark(#fdf8ef, #1a1110)}
+    .st-key-banner_start {background: #7b1e3a var(--paper); background-blend-mode: multiply; padding: 1.5rem}
+    .st-key-start_form, .stVerticalBlock:has(> .stElementContainer > .stMetric), [data-testid="stTableStyledTable"], [data-testid="stDataFrameResizable"] {background: light-dark(#fdf8ef, #1a1110)}
     .st-key-start_form p {color: inherit}
     .st-key-start_form [data-testid="stLayoutWrapper"]:has(> .st-key-peers_switch) {margin-bottom: -0.75rem}
     .st-key-picture {justify-content: end}
@@ -84,7 +85,7 @@ st.html("""<style>
     @media (max-width: 640px) {.stApp:has([data-testid="stToolbarActionButton"]:nth-of-type(3)) .st-key-download p {font-size: 0}}
     [data-testid="stMultiSelect"] [data-tag] {background-color: #945708}
     [data-testid="stMultiSelect"] [data-tag][aria-label^="Nifty"] {background-color: #6e635a}
-</style>""".replace("PICTURE", PICTURE))
+</style>""".replace("PICTURE", PICTURE).replace("PAPER", PAPER))
 
 
 # ---------- Reading from storage. "version" is the last update time, so an update clears the cache.
