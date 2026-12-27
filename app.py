@@ -24,7 +24,8 @@ INDEX_COLOURS = [GREY, "#5f6b7d", "#b4bcc8"]
 PEER_COLOURS = ["#d28e05", "#c9566f", "#f0a27c"]  # single peers; their average is ORANGE
 PEER_BAR = "#f0a27c"  # paler, so the company stands out
 DARK_GREY = "#6b7687"
-BLUE_BOX, ORANGE_BOX = "rgba(37, 125, 224, 0.18)", "rgba(231, 102, 36, 0.18)"  # behind names in tables, light and dark
+# Behind names in tables, light and dark. The same as in .streamlit/config.toml.
+BLUE_BOX, ORANGE_BOX, GREY_BOX = "rgba(37, 125, 224, 0.18)", "rgba(231, 102, 36, 0.18)", "rgba(138, 148, 163, 0.25)"
 PDF_BOXES = {"company": "#d3e5f9", "index": "#e4e8ed", "peer": "#fbe0d3"}
 # Correlation colours: blue = move together, grey = unrelated, red = move in opposite directions.
 CORRELATION_COLOURS = [[0, "#ec4647"], [0.5, "#efefef"], [0.75, "#6aabf1"], [1, "#0e3d7e"]]
@@ -187,29 +188,40 @@ def axis_names(symbols):
     return dict(tickvals=list(symbols), ticktext=[f"<b>{symbol}</b>" if symbol == company else symbol for symbol in symbols])
 
 
-def marked(name):
-    """For a table: the name in a box of its colour."""
+def name_box(name):
+    # No colour for the letters: the page does not run again when the theme changes, so they could vanish.
     if name in STRATEGIES.values() and name not in INDICES.values():  # a mix is neither the company nor a peer
-        return name
-    colour = "blue" if name == company else "gray" if name in INDICES.values() else "orange"
-    return f":{colour}-background[{name}]"
+        return ""
+    if name == company:
+        return f"background-color: {BLUE_BOX}; font-weight: bold"
+    return f"background-color: {GREY_BOX if name in INDICES.values() else ORANGE_BOX}"
+
+
+def return_box(value):
+    """Green for a gain, red for a loss. The colour is deepest from 50% on."""
+    colour = "0, 168, 136" if value >= 0 else "236, 70, 71"
+    return f"background-color: rgba({colour}, {0.12 + 0.4 * min(abs(value) / 0.5, 1):.2f}); font-weight: bold"
+
+
+def show_returns(table, returns):
+    """A table with one row for each line of the chart. Its first column shows the returns."""
+    shown = table.rename_axis("Name").reset_index()
+    styles = pd.DataFrame("", index=shown.index, columns=shown.columns)
+    styles.loc[shown["Name"] == company] = name_box(company)
+    styles["Name"] = [name_box(name) for name in shown["Name"]]
+    styles[table.columns[0]] = [return_box(value) for value in returns]
+    st.table(shown.style.apply(lambda _: styles, axis=None), hide_index=True)
 
 
 def colour_key():
     st.markdown(f":blue-background[{company}] :gray-background[Indices]{' :orange-background[Peers]' if peers else ''}")
 
 
-def symbol_boxes(symbols):
-    # No colour for the letters: the page does not run again when the theme changes, so they could vanish.
-    return [f"background-color: {BLUE_BOX}; font-weight: bold" if symbol == company else f"background-color: {ORANGE_BOX}"
-            for symbol in symbols]
-
-
 def peer_colours(table):
     """Blue for the row of the chosen company, which is the first, and red for the falls: the deeper, the redder."""
     styles = pd.DataFrame("", index=table.index, columns=table.columns)
     styles.iloc[0] = f"font-weight: bold; background-color: {BLUE_BOX}"
-    styles["Symbol"] = symbol_boxes(table["Symbol"])
+    styles["Symbol"] = table["Symbol"].map(name_box)
     for column in ("Biggest fall", "From peak"):
         # The same scale for every company, so a colour means the same fall on every page.
         styles[column] = [f"background-color: rgba(236, 70, 71, {-fall / 100 * 0.8:.3f})" for fall in table[column]]
@@ -413,15 +425,15 @@ def compare_chart(others, peers, start):
     if one_day:  # one day's move cannot show risk, so only the return is shown
         table = pd.DataFrame({"total_return": lines.iloc[-1] / 100 - 1})
         st.markdown(explain.comparison(table, company))
-        st.table(pd.DataFrame({"Return in one day": table["total_return"].map(explain.pct)}).rename(index=marked))
+        show_returns(pd.DataFrame({"Return in one day": table["total_return"].map(explain.pct)}), table["total_return"])
         note(f"From the close on {explain.long_date(lines.index[0])} to the close on "
              f"{explain.long_date(lines.index[1])}. Only one price a day is saved, so moves within a day are not shown.")
         return
     table = compare.comparison_table(lines, company)
     st.markdown(explain.comparison(table, company))
-    st.table(pd.DataFrame({
+    show_returns(pd.DataFrame({
         "Total return": table["total_return"].map(explain.pct),
-        f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}).rename(index=marked))
+        f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}), table["total_return"])
     note(f"All lines start at 100 on {explain.long_date(lines.index[0])}.")
 
 
@@ -693,7 +705,7 @@ with portfolio_tab:
         with left:
             weights = st.data_editor(
                 pd.DataFrame({"Symbol": members, "Weight": [round(100 / len(members), 2)] * len(members)})
-                .style.apply(symbol_boxes, subset=["Symbol"]),
+                .style.map(name_box, subset=["Symbol"]),
                 key=f"weights_{'_'.join(members)}", hide_index=True, disabled=["Symbol"], height="content",
                 column_config={"Weight": st.column_config.NumberColumn(min_value=0.0, max_value=1000.0, format="%.2f")})
         with right:
@@ -730,7 +742,7 @@ with backtest_tab:
                            "Annualised return": table["annual_return"].map(explain.pct),
                            "Maximum drawdown": table["max_drawdown"].map(explain.pct),
                            "Sharpe ratio": table["sharpe"].map("{:.2f}".format)})
-    st.table(backtest_table.rename(index=marked))
+    show_returns(backtest_table, table["total_return"])
     if (days[-1] - days[0]).days < 365:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")

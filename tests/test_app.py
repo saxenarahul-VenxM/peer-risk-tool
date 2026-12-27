@@ -40,8 +40,7 @@ def app(tmp_path, monkeypatch):
 
 
 def line_names(table):
-    """The names in a table's first column, without their colours."""
-    return [re.sub(r"^:\w+-background\[|\]$", "", name) for name in table.value.index]
+    return table.value["Name"].tolist()
 
 
 def text(app):
@@ -300,7 +299,7 @@ def test_peers_without_prices_draw_no_line(app):
 
 def test_nothing_is_said_twice(app):
     app.run()
-    assert app.table[0].value.columns.tolist() == ["Total return", "Correlation with POLYCAB"]  # swing and beta are below
+    assert app.table[0].value.columns.tolist() == ["Name", "Total return", "Correlation with POLYCAB"]  # swing and beta are below
     labels = [metric.label for metric in app.metric]
     assert labels[:4] == ["Yearly swing (standard deviation)", "Biggest fall (maximum drawdown)",
                           "Distance from the peak", "Beta to the Nifty 50"] and len(labels) == 7
@@ -395,8 +394,8 @@ def test_guide_explains_every_number_and_the_notes_come_last(app):
     assert boxes[1:] == [*guide.GUIDE, "Method and notes"]
     explained = " ".join(guide.GUIDE.values()).replace("\n", " ")
     shown = [metric.label.split(": ")[-1] for metric in app.metric]  # "Calm: average correlation"
-    shown += [name for name in app.dataframe[0].value if name not in ("Symbol", "Name")]
-    shown += ["Total return", *app.tabs[4].table[0].value, *app.tabs[2].table[0].value.index]
+    shown += [name for table in (app.dataframe[0], app.tabs[4].table[0]) for name in table.value if name not in ("Symbol", "Name")]
+    shown += app.tabs[2].table[0].value.index.tolist()
     missing = [name for name in shown if name.split(" (₹")[0].replace("in the peers", "in the Nifty 50") not in explained]
     assert missing == []
 
@@ -483,5 +482,15 @@ def test_company_indices_and_peers_keep_their_colours_everywhere(app):
     assert lines["Nifty 50"]["color"] == "#8a94a3" and lines["Peers (equal weight)"]["color"] == "#e76624"
     others = [line["color"] for name, line in lines.items() if name != "POLYCAB"]
     assert "#257de0" not in others  # blue is only ever the chosen company
-    assert app.table[0].value.index.tolist()[:3] == [":blue-background[POLYCAB]", ":gray-background[Nifty 50]", ":orange-background[KEI]"]
+    assert line_names(app.table[0])[:3] == ["POLYCAB", "Nifty 50", "KEI"]
+    for row, box in enumerate(("37, 125, 224", "138, 148, 163", "231, 102, 36")):  # blue, grey, orange
+        assert f"background-color: rgba({box}" in cell_style(app.table[0], row, 0)
     assert text(app).count(":blue-background[POLYCAB]") == 2  # the key, at the top and above the panels
+
+
+def test_returns_are_green_for_a_gain_and_red_for_a_loss(app):
+    app.run()
+    for table in (app.table[0], app.tabs[4].table[0]):  # the price chart and the backtest
+        for row, value in enumerate(table.value["Total return"]):
+            colour = "236, 70, 71" if value.startswith("-") else "0, 168, 136"
+            assert f"background-color: rgba({colour}" in cell_style(table, row, 1)
