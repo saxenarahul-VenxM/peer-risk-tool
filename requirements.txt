@@ -6,5 +6,5 @@ fpdf2>=2.8  # the PDF
 matplotlib>=3.10  # its charts
 pypdfium2>=5  # its preview
 yfinance>=1.0
-requests>=2.32  # NSE's company list, demergers and splits
+requests>=2.32  # NSE's lists: companies, demergers and splits
 pytest>=8.0  # only for the tests (Streamlit restarts the app when this file changes; edit it when src/ changes)
