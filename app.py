@@ -47,16 +47,35 @@ st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", la
 # the peers switch after its text, the download button beside the menu, and the colours of the chosen peers and indices.
 PICTURE = b64encode((Path(__file__).parent / "src" / "banner.svg").read_bytes()).decode()
 st.html("""<style>
+    :root {--picture: url("data:image/svg+xml;base64,PICTURE")}
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
     [data-testid="stSidebarUserContent"] > div > .stVerticalBlock {min-height: calc(100vh - 8rem)}
     [data-testid="stLayoutWrapper"]:has(> .st-key-method) {margin-top: auto}
-    [class*="st-key-banner"] {background: #7b1e3a url("data:image/svg+xml;base64,PICTURE") right 1.5rem bottom / auto 9.5rem no-repeat;
+    [class*="st-key-banner"] {background: #7b1e3a var(--picture) right 1.5rem bottom / auto 9.5rem no-repeat;
         border-bottom: 10px solid #4d1024; padding: 1.25rem 24rem 1.25rem 1.5rem; min-height: 12rem; justify-content: center}
     [class*="st-key-banner"] :is(h1, h2, p) {color: #fdf0d8}
     .st-key-banner_results h1 {font-size: 1.1rem; font-weight: 400; padding: 0}
     .st-key-banner_results h2 {font-size: clamp(1.8rem, 3.4vw, 2.8rem); line-height: 1.15}
     @media (max-width: 800px) {[class*="st-key-banner"] {padding: 1rem 1rem 8.5rem; background-size: auto 7.5rem; background-position: right 50% bottom}}
+    [data-testid="stMainBlockContainer"]:has(.st-key-foot) {padding-bottom: 1rem}
+    [data-testid="stMainBlockContainer"] > .stVerticalBlock:has(.st-key-foot) {min-height: calc(100vh - 6rem)}
+    [data-testid="stLayoutWrapper"]:has(> .st-key-banner_start), .st-key-banner_start > [data-testid="stLayoutWrapper"] {flex: 1 0 auto; display: flex}
+    .st-key-banner_start {background-image: none; padding: 1.5rem}
+    .st-key-start_form {background: light-dark(#fdf8ef, #1a1110)}
+    .st-key-start_form p {color: inherit}
+    .st-key-start_form [data-testid="stLayoutWrapper"]:has(> .st-key-peers_switch) {margin-bottom: -0.75rem}
+    .st-key-picture {justify-content: end}
+    .st-key-picture::after {content: ""; width: calc(100% + 1.5rem); aspect-ratio: 322 / 150; position: relative; top: 1.5rem;
+        background: var(--picture) center bottom / contain no-repeat; transform-origin: bottom; animation: pop 0.7s ease-out}
+    @media (min-width: 641px) {  /* beside each other: sized by the window, not the band, so it stays still when the box grows */
+        .st-key-banner_start {position: relative}
+        .st-key-banner_start [data-testid="stColumn"]:first-child {position: relative; z-index: 1}
+        [data-testid="stLayoutWrapper"]:has(> .st-key-start_form) {width: 165%; max-width: none}
+        .st-key-picture::after {position: absolute; inset: auto 0 0 auto; width: 85%; height: calc(78vh - 7rem); aspect-ratio: auto; background-position: right bottom}
+    }
+    @keyframes pop {from {transform: scale(0.6); opacity: 0} 65% {transform: scale(1.06); opacity: 1}}
+    @media (prefers-reduced-motion: reduce) {.st-key-picture::after {animation: none}}
     .st-key-peers_switch label {flex-direction: row-reverse; gap: 0.5rem}
     .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
     [data-testid="stMultiSelect"] [data-tag] {background-color: #945708}
@@ -310,7 +329,7 @@ def switch_peers():
                          help="Adds companies of the same industry and similar size. Off: only the Nifty is compared.")
 
 
-def choose_peers(company, place=st, wrap=True):
+def choose_peers(company, place=st, **look):
     suggested, _ = suggest_peers(company, lambda symbol: load_saved_peers(symbol, version), universe)
     suggested = [s for s in suggested if s in names]
     # The list opens with the suggested peers, then its other peers and its industry (nearest in size first),
@@ -320,7 +339,7 @@ def choose_peers(company, place=st, wrap=True):
     chosen = place.multiselect(
         "Peers", in_order, format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", suggested),
-        wrap=wrap, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
+        wrap=False, filter_mode="contains", select_all=False, **look,  # so pressing Enter adds one company, not every match
         help="Suggested: companies within 10% of its market cap (or the three nearest in size, if fewer are) and the market leader. The list shows its other peers first; type a name to find any company. Press × to remove.")
     return tidy_selection(company, chosen)
 
@@ -345,8 +364,9 @@ def choose_crisis():
     return stress, calm, risk_free
 
 
-def choose_the_rest():
-    dates = choose_dates()
+def choose_the_rest(place=st):
+    with place.container():
+        dates = choose_dates()
     with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:", type="compact"):
         return dates, *choose_crisis()
 
@@ -359,15 +379,21 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
         st.title("Risk Tool")
         st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
                     "Choose a company to see its price since listing, its risk, and how it compares.")
-    with st.container(border=True):
+        left, right = st.columns([2, 3])
+    with left.container(border=True, key="start_form"):
         company = choose_company()
         if company:
-            if switch_peers():
-                choose_peers(company)
-            choose_the_rest()
-        st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:", width="stretch",
-                  on_click=open_page, args=[True])
-    note(f"Latest price: {last_price}. {DISCLAIMER}")
+            dates_place, peers_place = st.columns(2)  # beside each other, so switching peers on moves nothing
+            with peers_place:
+                if switch_peers():
+                    choose_peers(company, label_visibility="collapsed")  # the switch above it is its label
+            choose_the_rest(dates_place)
+        st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:",
+                  width="stretch", on_click=open_page, args=[True])
+    with right.container(key="picture", height="stretch"):
+        st.empty()  # the picture comes from the style above; a container with nothing in it is not drawn
+    with st.container(key="foot"):
+        note(f"Latest price: {last_price}. {DISCLAIMER}")
     # A browser remembers an opened sidebar for good, over the "collapsed" setting above. Forget it, so it starts closed.
     st.html("""<script>
         Object.keys(localStorage).filter(key => key.startsWith("stSidebarCollapsed")).forEach(key => localStorage.removeItem(key))
@@ -389,10 +415,8 @@ overview = explain.about(load_about().get(company), facts["industry"], facts["ma
 with st.container(key="banner_results"):
     st.title("Risk Tool")
     st.header(names[company])
-    for line in overview[-1:]:  # the industry, size and listing date
+    for line in [*overview[-1:], *overview[:-1]]:  # the industry, size and listing date, then what the company does
         st.markdown(line)
-for line in overview[:-1]:
-    st.markdown(line)
 
 
 # ---------- Price since listing, and comparison with peers and indices
@@ -460,7 +484,7 @@ key_place = st.empty()
 st.header("Price")
 peers_on = switch_peers()
 row = st.columns(2)
-peers = choose_peers(company, row[1], wrap=False) if peers_on else []  # a change here changes the whole page
+peers = choose_peers(company, row[1]) if peers_on else []  # a change here changes the whole page
 with key_place:
     colour_key()
 others = row[0].multiselect(
