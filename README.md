@@ -4,7 +4,7 @@ How risky is an Indian listed stock next to its peers, and do they all fall toge
 
 Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows seven panels:
 
-1. **Peer table:** size and beta
+1. **Peer table:** size, beta, the biggest fall and the distance from the peak
 2. **Standard deviation:** who swings the most
 3. **Correlation heatmap:** who moves with whom
 4. **Sector line:** the peers as one index, against the Nifty 50
@@ -50,7 +50,9 @@ Run the tests with:
 
 **Standard deviation.** The size of a normal daily swing. Multiplied by √252 (the trading days in a year), it becomes a yearly figure. A higher number means a bumpier ride.
 
-**Beta.** How far a stock tends to move when the Nifty 50 moves 1%. It is the covariance of the stock with the Nifty, divided by the variance of the Nifty.
+**Beta.** How far a stock tends to move when the Nifty 50 moves 1%. It is the covariance of the stock with the Nifty, divided by the variance of the Nifty. **R²**, the correlation squared, says how much of the stock's daily movement the Nifty explains; when it is low, beta says little about any one day.
+
+**Biggest fall and distance from the peak.** The worst fall from a high to a later low, and how far the latest price is below the highest one. Both use only the chosen dates, with dividends added back.
 
 **Correlation.** Whether two stocks move together: 1 is always, 0 is no link, −1 is opposite.
 

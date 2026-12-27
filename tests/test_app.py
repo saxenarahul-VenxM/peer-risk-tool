@@ -75,7 +75,7 @@ def test_peers_can_be_removed_and_added(app):
     assert not app.exception
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
-    assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Beta"]
+    assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Beta", "Biggest fall", "From peak"]
     app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception and "No peers chosen" in text(app)
 
@@ -279,9 +279,19 @@ def test_nothing_is_said_twice(app):
     app.run()
     assert app.table[0].value.columns.tolist() == ["Total return", "Correlation with POLYCAB"]  # swing and beta are below
     labels = [metric.label for metric in app.metric]
-    assert labels[:2] == ["Yearly swing (standard deviation)", "Beta to the Nifty 50"] and len(labels) == 5
+    assert labels[:4] == ["Yearly swing (standard deviation)", "Biggest fall (maximum drawdown)",
+                          "Distance from the peak", "Beta to the Nifty 50"] and len(labels) == 7
     assert [box.label for box in app.main.expander][-1] == "Method and notes" and "Sharpe ratio" in text(app)
     assert not any("Covariance" in box.label for box in app.expander) and "₹100,000 became" not in text(app)
     middle = re.search(r"([\d.]+%) for the peers", text(app))
     chart = next(chart.proto.spec for chart in app.get("plotly_chart") if "Middle value" in chart.proto.spec)
     assert f"Middle value of the peers {middle[1]}" in chart  # the same number as in the headline
+
+
+def test_cards_and_table_show_the_same_falls(app):
+    app.run()
+    fall, peak = app.metric[1].value, app.metric[2].value
+    first = app.dataframe[0].value.iloc[0]
+    assert first["Symbol"] == "POLYCAB" and f"{first['Biggest fall']:.1f}%" == fall and f"{first['From peak']:.1f}%" == peak
+    assert float(fall[:-1]) <= float(peak[:-1]) <= 0
+    assert re.search(r"The Nifty explains about \d+% of its daily moves", text(app))

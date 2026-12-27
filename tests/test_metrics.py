@@ -87,3 +87,20 @@ def test_sentences_stay_true_for_unusual_numbers():
     assert "helped less" in crisis and "fell" not in crisis and "needed most" not in crisis
     one_stock = explain.diversification({"average_std": 0.02, "portfolio_std": 0.02, "benefit": 0.0})
     assert "no risk" in one_stock and "because" not in one_stock
+
+
+def test_falls_are_measured_from_the_highest_price_so_far():
+    # A: 100, 120, 60, 90. The worst fall is 120 to 60; the last price is a quarter below 120.
+    # B falls from its very first price and never comes back. C only rises.
+    prices = pd.DataFrame({"A": [100, 120, 60, 90.0], "B": [100, 80, 90, 95.0], "C": [100, 101, 103, 104.0]})
+    returns = metrics.daily_returns(prices)
+    table = metrics.stock_table(returns, returns["A"])
+    assert table["biggest_fall"].tolist() == pytest.approx([-0.5, -0.2, 0])
+    assert table["from_peak"].tolist() == pytest.approx([-0.25, -0.05, 0])
+
+
+def test_share_of_the_moves_that_the_market_explains():
+    market = pd.Series([0.01, -0.01, 0.01, -0.01])
+    unrelated = pd.Series([0.01, 0.01, -0.01, -0.01])
+    returns = pd.DataFrame({"SAME": 2 * market, "HALF": market + unrelated, "NONE": unrelated})
+    assert metrics.stock_table(returns, market)["r_squared"].tolist() == pytest.approx([1, 0.5, 0])

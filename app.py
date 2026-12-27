@@ -409,10 +409,15 @@ st.caption(f"Dates actually used: **{result['start']} to {result['end']}** ({res
 
 if has_peers:
     st.info(explain.headline(company, stocks["annual_std"], average), icon=":material/lightbulb:")
-row = cards(2)
+row = cards(4)
 number(row, "Yearly swing (standard deviation)", explain.pct(me["annual_std"]), "The size of normal swings over a year.")
+number(row, "Biggest fall (maximum drawdown)", explain.pct(me["biggest_fall"]),
+       "From a peak to the lowest price after it, in these dates.")
+number(row, "Distance from the peak", explain.pct(me["from_peak"]),
+       "The latest price against the highest one in these dates.")
 number(row, "Beta to the Nifty 50", f"{me['beta']:.2f}",
-       f"When the Nifty moves 1%, {company} has tended to move about {me['beta']:.2f}%.")
+       f"Its usual move, in %, when the Nifty moves 1%. The Nifty explains about {explain.pct(me['r_squared'], 0)} "
+       "of its daily moves.")
 back_button()
 
 if result["suspended"]:
@@ -447,11 +452,14 @@ with risk_tab:
         rows.append({
             "Symbol": item, "Name": names[item],
             "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
-            "Beta": stocks["beta"].get(item)})
+            "Beta": stocks["beta"].get(item), "Biggest fall": stocks["biggest_fall"].get(item) * 100,
+            "From peak": stocks["from_peak"].get(item) * 100})
     table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
     st.dataframe(table, hide_index=True, height="content", placeholder="–", column_config={
         "Symbol": st.column_config.TextColumn(pinned=True, width=125),
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
+        "Biggest fall": st.column_config.NumberColumn(format="%.1f%%", help="Worst fall from a peak in these dates."),
+        "From peak": st.column_config.NumberColumn(format="%.1f%%", help="How far the latest price is below the highest one."),
         "Market cap (₹ crore)": st.column_config.NumberColumn(format="localized",
                                                               help="Company size. 1 crore = 10 million.")})
     if skipped:
@@ -601,10 +609,12 @@ with st.expander("Method and notes", icon=":material/menu_book:"):
     st.markdown(f"""
 - **Yearly swing:** the standard deviation of daily returns, × √{TRADING_DAYS} trading days.
 - **Beta:** how far a stock tends to move when the Nifty 50 moves 1%. Above 1 means bigger moves than the market.
+  The share of its moves that the Nifty explains is the correlation squared (R²). When it is low, beta says little about one day.
 - **Correlation:** 1 means two stocks always move together, 0 means no link, below 0 means opposite. "Over time" looks back
   one year from each day; when it rises, mixing stocks helps less.
 - **Portfolio:** the risk removed is the average of the separate risks minus the risk of the mix.
-- **Maximum drawdown:** the worst fall from a peak.
+- **Biggest fall (maximum drawdown):** the worst fall from a peak. The peak is the highest price in the chosen dates, not
+  of all time, and dividends count as part of the price.
 - **Sharpe ratio:** return above the risk-free rate for each unit of risk. Below zero means the risk-free rate did better.
 - **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
 - **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
