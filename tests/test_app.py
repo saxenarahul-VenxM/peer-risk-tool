@@ -44,7 +44,7 @@ def test_default_page_uses_stored_results(app, monkeypatch):
     app.run()
     assert not app.exception
     assert app.sidebar.multiselect[0].value == ["KEI", "LATE"]
-    assert len(app.header) == 10  # price, risk, seven panels and the sidebar heading
+    assert len(app.header) == 9  # price, risk, six panels and the sidebar heading; the crisis panel is off
     assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "KEI"] and "Status" not in table  # LATE is only in the skipped list
@@ -55,14 +55,14 @@ def test_default_page_uses_stored_results(app, monkeypatch):
 def test_page_opens_with_the_answer_and_tabs(app):
     app.run()
     assert "than its only peer" in text(app)  # LATE is skipped, so KEI is the only peer used
-    assert [tab.label for tab in app.tabs] == ["Risk", "Correlation", "Portfolio", "Crisis", "Backtest"]
+    assert [tab.label for tab in app.tabs] == ["Risk", "Correlation", "Portfolio", "Backtest"]
 
 
 def test_tabs_that_need_a_peer_say_so(app):
     app.run()
     app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception
-    assert len(app.tabs) == 5
+    assert len(app.tabs) == 4
     for tab in app.tabs[1:3]:
         assert "at least one peer" in tab.info[0].value
 
@@ -83,6 +83,7 @@ def test_other_company_dates_and_rate(app):
     app.sidebar.selectbox[0].set_value("ALONE").run()
     assert not app.exception and app.sidebar.multiselect[0].value == []
     app.sidebar.selectbox[0].set_value("LATE").run()
+    app.sidebar.toggle[0].set_value(True).run()
     assert not app.exception and "may not have been listed yet" in text(app)
     app.sidebar.selectbox[0].set_value("POLYCAB").run()
     app.sidebar.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
@@ -150,7 +151,7 @@ def test_landing_page_choices_are_kept_on_the_next_page_and_back(app):
     app.date_input[0].set_value((pd.Timestamp("2024-01-01").date(), pd.Timestamp("2026-06-30").date())).run()
     app.number_input[0].set_value(5.0).run()
     button(app, "Analyse").click().run()
-    assert not app.exception and len(app.tabs) == 5
+    assert not app.exception and len(app.tabs) == 4
     assert app.sidebar.selectbox[0].value == "KEI" and app.sidebar.multiselect[0].value == ["ALONE"]
     assert app.sidebar.number_input[0].value == 5.0 and "2024-01-01 to 2026-06-30" in text(app)
     button(app, "Start page").click().run()
@@ -223,3 +224,27 @@ def test_swings_chart_marks_the_middle_value(app):
     app.run()
     charts = [chart.proto.spec for chart in app.get("plotly_chart")]
     assert sum("Middle value" in chart for chart in charts) == 1
+
+
+def test_crisis_comparison_is_off_until_it_is_switched_on(app):
+    app.run()
+    assert len(app.sidebar.date_input) == 1 and app.sidebar.toggle[0].value is False
+    assert "Average correlation over time" in [item.value for item in app.tabs[1].subheader]
+    app.sidebar.toggle[0].set_value(True).run()
+    assert not app.exception and len(app.sidebar.date_input) == 3
+    assert app.tabs[-1].label == "Crisis" and "Stress: average correlation" in str(app.tabs[-1])
+
+
+def test_short_periods(app):
+    app.run()
+    assert list(app.get("button_group")[0].options)[:3] == ["1D", "3M", "6M"]
+    for period in ["1D", "3M", "6M"]:
+        app.session_state["period"] = period
+        app.session_state["compare_POLYCAB"] = []
+        app.run()
+        assert not app.exception
+        assert ("from the trading day before" in text(app)) == (period == "1D")
+        app.session_state["compare_POLYCAB"] = ["KEI"]
+        app.run()
+        assert not app.exception and "days of prices in common" not in text(app)
+        assert ("Yearly swing" in app.table[0].value) == (period != "1D")

@@ -9,8 +9,8 @@ Pick any company on the NSE. The dashboard fills in its peers, lets you add or r
 3. **Correlation heatmap:** who moves with whom
 4. **Sector line:** the peers as one index, against the Nifty 50
 5. **Portfolio:** how much risk disappears when you hold them together
-6. **Calm versus stress:** the same correlations before and during the Covid crash
-7. **Backtest:** what ₹1,00,000 would have become
+6. **Backtest:** what ₹1,00,000 would have become
+7. **Calm versus stress** (off until you switch it on): the same correlations before and during the Covid crash
 
 *For education only. Past risk does not predict future returns. This is not investment advice.*
 
@@ -35,7 +35,7 @@ Run the tests with:
 
 ## The two pages
 
-1. **Start page.** Choose a company. Its suggested peers, the dates, and the crisis windows and risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
+1. **Start page.** Choose a company. Its suggested peers, the dates, the optional crisis comparison and the risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
 2. **Results.** What the company does, then its price as candles or a line, then the risk panels.
 
 **The price chart** starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
@@ -60,7 +60,7 @@ Run the tests with:
 
 **Portfolio risk.** √(wᵀΣw), where w is the list of weights and Σ is the covariance matrix. The **diversification benefit** is the weighted average of the separate risks minus this number. It exists because the stocks do not all have their bad days together.
 
-**Calm versus stress.** Calm is February 2019 to January 2020. Stress is February to April 2020. If correlation rises in the stress window, diversification helps less just when it is needed most. Both windows can be changed.
+**Calm versus stress.** Calm is February 2019 to January 2020. Stress is February to April 2020. If correlation rises in the stress window, diversification helps less just when it is needed most. It is off by default: open "Crisis comparison and risk-free rate" and switch it on. Both windows can be changed.
 
 **Backtest.** Three ways to hold ₹1,00,000: equal weights reset at the end of every month, equal weights never touched, and the Nifty 50.
 

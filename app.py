@@ -22,7 +22,9 @@ LINE_COLOURS = [BLUE, ORANGE, AQUA, "#d28e05", "#9887ef"]
 DASHES = ["solid", "dash", "dot", "dashdot", "longdash"]  # so lines differ by pattern too, not only by colour
 DEFAULT_RISK_FREE = 6.5
 FIRST_DAY = date(2019, 1, 1)  # the first day with saved prices
-PERIODS = {"1Y": 1, "3Y": 3, "5Y": 5, "Max": 100}
+# 1D looks back ten days, to be sure of two trading days, and then keeps the last two.
+PERIODS = {"1D": {"days": 10}, "3M": {"months": 3}, "6M": {"months": 6}, "1Y": {"years": 1}, "3Y": {"years": 3},
+           "5Y": {"years": 5}, "Max": {"years": 100}}
 STRATEGIES = {"rebalanced": "Equal weight, rebalanced monthly",
               "buy_and_hold": "Equal weight, buy and hold", "nifty": "Nifty 50"}
 DISCLAIMER = "For education only. Past risk does not predict future returns. This is not investment advice."
@@ -103,13 +105,18 @@ def show(figure, height, alt):
     st.plotly_chart(figure, config={"displayModeBar": False}, alt=alt)
 
 
+def day_ticks(dates):
+    """With only two days on the chart, label those days; otherwise the axis would show hours."""
+    return dict(tickvals=list(dates), tickformat="%d %b %Y") if len(dates) == 2 else {}
+
+
 def line_chart(dates, lines, height=340, value_format=",.0f", unit="", alt=""):
     figure = go.Figure()
     for (name, (values, colour)), dash in zip(lines.items(), DASHES):
         figure.add_scatter(x=dates, y=values, name=name, mode="lines", line=dict(color=colour, width=2, dash=dash),
                            hovertemplate="%{y:" + value_format + "}" + unit)
     figure.update_layout(hovermode="x unified", showlegend=len(lines) > 1)
-    figure.update_xaxes(hoverformat="%d %b %Y")
+    figure.update_xaxes(hoverformat="%d %b %Y", **day_ticks(dates))
     figure.update_yaxes(ticksuffix=unit)
     show(figure, height, alt)
 
@@ -204,10 +211,13 @@ def choose_dates():
 
 def choose_crisis():
     last_day = date.fromisoformat(last_price)
-    stress = pick_window("Stress window", "stress", regimes.STRESS, FIRST_DAY, last_day,
-                         "Default: the Covid crash of early 2020.")
-    calm = pick_window("Calm window", "calm", regimes.CALM, FIRST_DAY, last_day,
-                       "Default: the 12 months before the stress window.")
+    stress = calm = None
+    if st.toggle("Compare a calm and a crisis period", key=remember("crisis_on", False),
+                 help="Adds a Crisis tab. Shows whether these stocks fall together when the market crashes."):
+        stress = pick_window("Stress window", "stress", regimes.STRESS, FIRST_DAY, last_day,
+                             "Default: the Covid crash of early 2020.")
+        calm = pick_window("Calm window", "calm", regimes.CALM, FIRST_DAY, last_day,
+                           "Default: the 12 months before the stress window.")
     risk_free = st.number_input("Risk-free rate (% a year)", 0.0, 20.0, step=0.25,
                                 key=remember("risk_free", DEFAULT_RISK_FREE),
                                 help="What a very safe investment pays. Used only in the Sharpe ratio.") / 100
@@ -217,7 +227,7 @@ def choose_crisis():
 def choose_the_rest(company):
     peers = choose_peers(company)
     dates = choose_dates()
-    with st.expander("Crisis windows and risk-free rate", icon=":material/tune:"):
+    with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:"):
         return peers, dates, *choose_crisis()
 
 
@@ -244,6 +254,7 @@ with st.sidebar:
     st.header("Choose what to compare")
     company = choose_company()
     peers, dates, stress, calm, risk_free = choose_the_rest(company)
+crisis_on = stress is not None
 saved_peers = load_saved_peers(company, version)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
 
@@ -263,10 +274,18 @@ def price_chart(history, kind):
             increasing=dict(line=dict(color=AQUA, width=1), fillcolor=AQUA),
             decreasing=dict(line=dict(color=ORANGE, width=1), fillcolor=ORANGE), name=company))
         figure.update_layout(xaxis_rangeslider_visible=False, showlegend=False, hovermode="x")
+        figure.update_xaxes(**day_ticks(history.index))
         figure.update_yaxes(tickprefix="₹", tickformat=",")
         show(figure, 420, f"Candlestick chart of {company}, latest close ₹{history['Close'].iloc[-1]:,.2f}")
     else:
         line_chart(history.index, {company: (history["Close"], BLUE)}, 420, ",.2f", alt=f"Closing price of {company}")
+
+
+def one_day_caption(closes):
+    """What the last trading day did. Only one price a day is saved, so there is nothing within the day to show."""
+    st.caption(f"{explain.long_date(closes.index[-1])}: closed at ₹{closes.iloc[-1]:,.2f}, "
+               f"{explain.pct(closes.iloc[-1] / closes.iloc[-2] - 1, 2)} from the trading day before. "
+               "Only one price a day is saved, so moves within a day are not shown.")
 
 
 def compare_chart(others, own, start):
@@ -279,13 +298,22 @@ def compare_chart(others, own, start):
         lines[INDICES.get(symbol, symbol)] = prices.get(symbol)
     if own:
         lines[f"My index ({len(own)} companies)"] = compare.own_index(prices[[s for s in own if s in prices]])
-    lines = compare.from_100(lines.astype(float))
-    if len(lines) < 20:
+    lines = lines.astype(float).dropna()
+    one_day = period == "1D"
+    lines = compare.from_100(lines.tail(2) if one_day else lines)
+    if len(lines) < (2 if one_day else 20):
         st.info("These have fewer than 20 days of prices in common. Remove one, or choose a longer period.",
                 icon=":material/info:")
         return
     line_chart(lines.index, {name: (lines[name], colour) for name, colour in zip(lines, LINE_COLOURS)}, 420, ",.1f",
                alt=f"{', '.join(lines)} from a common start of 100")
+    if one_day:  # one day's move cannot show risk, so only the return is shown
+        table = pd.DataFrame({"total_return": lines.iloc[-1] / 100 - 1})
+        st.markdown(explain.comparison(table, company))
+        st.table(pd.DataFrame({"Return in one day": table["total_return"].map(explain.pct)}))
+        st.caption(f"From the close on {explain.long_date(lines.index[0])} to the close on "
+                   f"{explain.long_date(lines.index[1])}. Only one price a day is saved, so moves within a day are not shown.")
+        return
     table = compare.comparison_table(lines, company)
     st.markdown(explain.comparison(table, company))
     st.table(pd.DataFrame({
@@ -312,25 +340,30 @@ own = row[1].multiselect(
     help="Equal weight in each company, every day. A company joins on the first day it has a price.")
 row = st.columns(2)
 period = row[0].segmented_control("Period", list(PERIODS), default="Max", required=True, key="period")
-start = str((pd.Timestamp(last_price) - pd.DateOffset(years=PERIODS[period])).date())
+start = str((pd.Timestamp(last_price) - pd.DateOffset(**PERIODS[period])).date())
 if others or own:
     compare_chart(others, own, start)
 else:
     history = load_candles(company, version)
     if history is None:
         closes = load_prices((company,), version).get(company, pd.Series(dtype=float)).dropna().loc[start:]
+        closes = closes.tail(2) if period == "1D" else closes
         line_chart(closes.index, {company: (closes, BLUE)}, 420, ",.2f", alt=f"Closing price of {company}")
+        if period == "1D" and len(closes) == 2:
+            one_day_caption(closes)
         st.caption("No candles are saved for this company, so this is its closing price since 2019, with dividends added back.")
     else:
         kind = row[1].segmented_control("Show as", ["Candles", "Line"], default="Candles", required=True, key="kind")
         first = history.index[0]
         errors = candles.price_errors(history)
         history = history[~errors]
-        history = history.loc[start:]
+        history = history.loc[start:].tail(2) if period == "1D" else history.loc[start:]
         weekly = kind == "Candles" and len(history) > 260  # about a year; more daily candles are too thin to read
         price_chart(candles.weekly(history) if weekly else history, kind)
+        if period == "1D" and len(history) == 2:
+            one_day_caption(history["Close"])
         st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has, corrected for splits but not for "
-                   f"dividends.{' Each candle is one week; choose 1Y for daily candles.' if weekly else ''}"
+                   f"dividends.{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
                    f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}"
                    f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
 
@@ -343,7 +376,9 @@ with st.spinner("Loading results…"):
         result = stored
     else:
         result = analyse_choice(company, tuple(peers), *dates, version)
-    if is_default and (calm, stress) == (regimes.CALM, regimes.STRESS):
+    if not crisis_on:
+        windows = None
+    elif is_default and (calm, stress) == (regimes.CALM, regimes.STRESS):
         windows = stored["regimes"]
     else:
         windows = compare_choice(company, tuple(peers), calm, stress, version)
@@ -377,12 +412,12 @@ number(row, "Average daily return", explain.pct(me["mean"], 3), "The typical gai
 
 if result["suspended"]:
     st.warning(f"{company} has no prices between {result['suspended'][0]} and {result['suspended'][1]}, probably because "
-               "trading was suspended. Everything except the Crisis tab uses only the dates after that.",
+               f"trading was suspended. Everything {'except the Crisis tab ' if crisis_on else 'below '}uses only the dates after that.",
                icon=":material/warning:")
 warn_about(result["big_moves"])
 
-risk_tab, correlation_tab, portfolio_tab, crisis_tab, backtest_tab = st.tabs(
-    ["Risk", "Correlation", "Portfolio", "Crisis", "Backtest"])
+risk_tab, correlation_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
+    ["Risk", "Correlation", "Portfolio", "Backtest", *(["Crisis"] if crisis_on else [])])
 
 
 def need_a_peer():
@@ -473,6 +508,14 @@ with correlation_tab:
             st.caption("Covariance is correlation with the size of the swings included, here in squared percent per day. "
                        "The diagonal is each stock's own variance. The portfolio panel uses this table.")
 
+        rolling = result["rolling"]
+        if rolling["values"]:
+            st.subheader("Average correlation over time")
+            line_chart(rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], BLUE)}, 260, ".2f",
+                       alt=f"Rolling correlation, latest {rolling['values'][-1]:.2f}")
+            st.caption(f"Each point looks back one year. The latest is {rolling['values'][-1]:.2f}; the range has been "
+                       f"{min(rolling['values']):.2f} to {max(rolling['values']):.2f}. When the line rises, mixing helps less.")
+
         # ---------- 4. Sector and Nifty
 
         st.header("4. The peers as one sector line")
@@ -521,38 +564,10 @@ with portfolio_tab:
     else:
         need_a_peer()
 
-# ---------- 6. Calm and stress
-
-with crisis_tab:
-    st.header("6. Does it hold in a crisis?")
-    if "error" in windows:
-        st.info(windows["error"], icon=":material/info:")
-    else:
-        warn_about(windows["big_moves"])
-        st.markdown(explain.calm_to_stress(windows["calm"]["average"], windows["stress"]["average"]))
-        pair = st.grid(2, min_column_width=320, gap="medium")
-        for name, title in [("calm", "Calm"), ("stress", "Stress")]:
-            window = windows[name]
-            with pair.cell():
-                number(st, f"{title}: average correlation", f"{window['average']:.2f}",
-                       f"Average over all pairs, {window['start']} to {window['end']} ({window['days']} daily returns).")
-                heatmap(window["matrix"], windows["members"],
-                        f"{title} correlation heatmap, average {window['average']:.2f}", colour_bar=False)
-        if windows["skipped"]:
-            with st.expander(f"{len(windows['skipped'])} not included here, and why", icon=":material/block:"):
-                st.dataframe(pd.DataFrame(windows["skipped"].items(), columns=["Company", "Why"]), hide_index=True)
-    rolling = result["rolling"]
-    if rolling["values"]:
-        st.subheader("Average correlation over time")
-        line_chart(rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], BLUE)}, 260, ".2f",
-                   alt=f"Rolling correlation, latest {rolling['values'][-1]:.2f}")
-        st.caption(f"Each point looks back one year. The latest is {rolling['values'][-1]:.2f}; the range has been "
-                   f"{min(rolling['values']):.2f} to {max(rolling['values']):.2f}. When the line rises, mixing helps less.")
-
-# ---------- 7. Backtest
+# ---------- 6. Backtest
 
 with backtest_tab:
-    st.header("7. What would have happened?")
+    st.header("6. What would have happened?")
     curves = {STRATEGIES[key]: values for key, values in result["curves"].items()}
     lakh = {name: ([value / 100_000 for value in values], colour)
             for (name, values), colour in zip(curves.items(), [BLUE, AQUA, GREY])}
@@ -572,5 +587,27 @@ with backtest_tab:
     st.caption("Costs and taxes are ignored. The stocks include dividends but the Nifty 50 price index does not, which "
                "favours the stocks slightly. Today's peers were chosen with hindsight: companies that failed along "
                "the way are missing.")
+
+# ---------- 7. Calm and stress, only if switched on
+
+if crisis_on:
+    with crisis_tab[0]:
+        st.header("7. Does it hold in a crisis?")
+        if "error" in windows:
+            st.info(windows["error"], icon=":material/info:")
+        else:
+            warn_about(windows["big_moves"])
+            st.markdown(explain.calm_to_stress(windows["calm"]["average"], windows["stress"]["average"]))
+            pair = st.grid(2, min_column_width=320, gap="medium")
+            for name, title in [("calm", "Calm"), ("stress", "Stress")]:
+                window = windows[name]
+                with pair.cell():
+                    number(st, f"{title}: average correlation", f"{window['average']:.2f}",
+                           f"Average over all pairs, {window['start']} to {window['end']} ({window['days']} daily returns).")
+                    heatmap(window["matrix"], windows["members"],
+                            f"{title} correlation heatmap, average {window['average']:.2f}", colour_bar=False)
+            if windows["skipped"]:
+                with st.expander(f"{len(windows['skipped'])} not included here, and why", icon=":material/block:"):
+                    st.dataframe(pd.DataFrame(windows["skipped"].items(), columns=["Company", "Why"]), hide_index=True)
 
 st.caption(DISCLAIMER)
