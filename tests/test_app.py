@@ -1,6 +1,8 @@
 """Run the real dashboard page against a small made-up database."""
 import json
 import re
+import tomllib
+from pathlib import Path
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
@@ -474,9 +476,9 @@ def test_peers_table_marks_the_company_and_shades_the_falls(app):
     assert shown.value["Symbol"][0] == "POLYCAB"
     assert all("font-weight: bold" in cell_style(shown, 0, column) for column in range(6))
     assert cell_style(shown, 0, 1) != cell_style(shown, 1, 1) == ""
-    # The box of the symbol has the colour, not its letters: blue for the company, orange for the peers.
-    assert "background-color: rgba(37, 125, 224" in cell_style(shown, 0, 0)
-    assert "background-color: rgba(231, 102, 36" in cell_style(shown, 1, 0)
+    # The box of the symbol has the colour, not its letters: teal for the company, ochre for the peers.
+    assert "background-color: rgba(35, 120, 143" in cell_style(shown, 0, 0)
+    assert "background-color: rgba(192, 120, 24" in cell_style(shown, 1, 0)
     assert not re.search(r"[ ;]color:", shown.proto.arrow_data.styler.styles)
     for column, name in ((4, "Biggest fall"), (5, "From peak")):
         depth = [float(re.search(r"rgba\(236, 70, 71, ([\d.]+)\)", cell_style(shown, row, column))[1]) for row in range(len(shown.value))]
@@ -489,12 +491,12 @@ def test_company_indices_and_peers_keep_their_colours_everywhere(app):
     assert not app.exception
     charts = [json.loads(chart.proto.spec)["data"] for chart in app.get("plotly_chart")]
     lines = {line["name"]: line["line"] for chart in charts for line in chart if line.get("mode") == "lines"}
-    assert lines["POLYCAB"]["color"] == "#257de0" and lines["POLYCAB"]["width"] > lines["Nifty 50"]["width"]
-    assert lines["Nifty 50"]["color"] == "#8a94a3" and lines["Peers (equal weight)"]["color"] == "#e76624"
+    assert lines["POLYCAB"]["color"] == "#23788f" and lines["POLYCAB"]["width"] > lines["Nifty 50"]["width"]
+    assert lines["Nifty 50"]["color"] == "#8f8478" and lines["Peers (equal weight)"]["color"] == "#c07818"
     others = [line["color"] for name, line in lines.items() if name != "POLYCAB"]
-    assert "#257de0" not in others  # blue is only ever the chosen company
+    assert "#23788f" not in others  # teal is only ever the chosen company
     assert line_names(app.table[0])[:3] == ["POLYCAB", "Nifty 50", "KEI"]
-    for row, box in enumerate(("37, 125, 224", "138, 148, 163", "231, 102, 36")):  # blue, grey, orange
+    for row, box in enumerate(("35, 120, 143", "143, 132, 120", "192, 120, 24")):  # teal, grey, ochre
         assert f"background-color: rgba({box}" in cell_style(app.table[0], row, 0)
     assert text(app).count(":blue-background[POLYCAB]") == 2  # the key, at the top and above the panels
 
@@ -505,3 +507,23 @@ def test_returns_are_green_for_a_gain_and_red_for_a_loss(app):
         for row, value in enumerate(table.value["Total return"]):
             colour = "236, 70, 71" if value.startswith("-") else "0, 168, 136"
             assert f"background-color: rgba({colour}" in cell_style(table, row, 1)
+
+
+def has_block(app, key):
+    return any(key in str(block.proto) for block in app.main.children.values())
+
+
+def test_both_pages_open_with_the_picture_of_the_exchange(app):
+    app.run()
+    assert "data:image/svg+xml;base64," in app.get("html")[0].proto.body
+    assert has_block(app, "banner_results")
+    app.session_state["opened"] = False
+    app.run()
+    assert has_block(app, "banner_start") and not app.exception
+
+
+def test_the_theme_file_and_the_page_use_the_same_boxes():
+    theme = tomllib.loads((Path(__file__).parent.parent / ".streamlit" / "config.toml").read_text(encoding="utf-8"))["theme"]
+    page = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
+    for colour in ("blue", "orange", "gray"):
+        assert f'"{theme[colour + "BackgroundColor"]}"' in page

@@ -16,7 +16,9 @@ from fpdf.fonts import FontFace
 from matplotlib.figure import Figure
 
 FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"  # these fonts have ₹, √ and Σ; the PDF built-in ones do not
-INK, MUTED, LINE = (15, 23, 42), (100, 110, 125), (216, 222, 232)
+INK, MUTED, LINE = (45, 27, 22), (111, 90, 80), (228, 212, 185)
+MAROON, CREAM = (123, 30, 58), (253, 240, 216)  # the title, as on the page
+matplotlib.rcParams["font.family"] = "DejaVu Serif"
 WIDTH = 180  # mm between the margins of an A4 page
 
 
@@ -26,7 +28,7 @@ class Report(FPDF):
         self.footer_text = footer
         self.colours = colours  # {name: colour of its box}, for the company, the indices and the peers
         self.company = company  # its name is bold in tables and charts
-        for style, name in [("", "DejaVuSans"), ("B", "DejaVuSans-Bold"), ("I", "DejaVuSans-Oblique")]:
+        for style, name in [("", "DejaVuSerif"), ("B", "DejaVuSerif-Bold"), ("I", "DejaVuSerif-Italic")]:
             self.add_font("body", style, FONTS / f"{name}.ttf")
         self.set_margins(15, 15)
         self.set_auto_page_break(True, 18)
@@ -45,7 +47,10 @@ class Report(FPDF):
     # ---------- One method for each kind of block
 
     def draw_title(self, text):
-        self.write_line(text, 19, "B", gap=2)
+        with self.local_context(text_color=CREAM, fill_color=MAROON):  # so the tables do not take these colours
+            self.set_font("body", "B", 18)
+            self.multi_cell(WIDTH, 9.5, text, align="L", fill=True, padding=5, new_x="LMARGIN", new_y="NEXT")
+        self.ln(4)
 
     def draw_heading(self, text):
         self.ln(3)
@@ -168,8 +173,8 @@ def empty_figure(height):
     figure = Figure(figsize=(8, height), layout="constrained")
     axes = figure.add_subplot()
     axes.spines[["top", "right", "left"]].set_visible(False)
-    axes.spines["bottom"].set_color("#d8dee8")
-    axes.tick_params(length=0, labelsize=8, labelcolor="#475569")
+    axes.spines["bottom"].set_color("#e4d4b9")
+    axes.tick_params(length=0, labelsize=8, labelcolor="#6f5a50")
     axes.set_axisbelow(True)
     return figure, axes
 
@@ -179,7 +184,7 @@ def line_figure(dates, lines, unit=""):
     figure, axes = empty_figure(3)
     for (name, (values, colour)), dash in zip(lines.items(), ["-", "--", ":", "-."]):
         axes.plot(pd.to_datetime(dates), values, dash, color=colour, linewidth=2 if dash == "-" else 1.4, label=name)
-    axes.grid(axis="y", color="#e5e9f0", linewidth=0.7)
+    axes.grid(axis="y", color="#efe4d0", linewidth=0.7)
     axes.yaxis.set_major_formatter(lambda value, _: f"{value:,.10g}{unit}")
     figure.legend(loc="outside upper left", ncols=2, frameon=False, fontsize=8)
     return figure
@@ -190,8 +195,8 @@ def bar_figure(values, colours, middle):
     figure, axes = empty_figure(0.9 + 0.3 * len(values))
     bars = axes.barh(values.index, values * 100, color=colours, height=0.7)
     axes.bar_label(bars, [f"{value * 100:.1f}%" for value in values], padding=3, fontsize=8)
-    axes.axvline(middle * 100, color="#475569", linestyle="--", linewidth=1.4)
-    axes.set_title(f"Dashed line: middle value of the peers, {middle * 100:.1f}%", fontsize=8, color="#475569", loc="left")
+    axes.axvline(middle * 100, color="#6f5a50", linestyle="--", linewidth=1.4)
+    axes.set_title(f"Dashed line: middle value of the peers, {middle * 100:.1f}%", fontsize=8, color="#6f5a50", loc="left")
     axes.set_xticks([])
     axes.margins(x=0.1)
     return figure
@@ -217,7 +222,7 @@ def dot_figure(market, stock, slope, company, dot_colour, line_colour):
     ends = pd.Series([market.min(), market.max()])
     axes.plot(ends * 100, (stock.mean() + slope * (ends - market.mean())) * 100, color=line_colour, linewidth=2,
               label=f"Regression line: slope {slope:.2f} (beta)")
-    axes.grid(color="#e5e9f0", linewidth=0.7)
+    axes.grid(color="#efe4d0", linewidth=0.7)
     axes.set_xlabel("Nifty 50, move in a day (%)", fontsize=8)
     axes.set_ylabel(f"{company}, move in a day (%)", fontsize=8)
     figure.legend(loc="outside upper left", ncols=2, frameon=False, fontsize=8)

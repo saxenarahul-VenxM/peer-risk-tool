@@ -38,3 +38,10 @@ def test_a_long_symbol_stays_on_one_line():
     pdf = report.make_pdf([("table", table)], "Footer", {"APOLLOHOSP": "#d3e5f9"}, "APOLLOHOSP")
     with pypdfium2.PdfDocument(pdf) as document:
         assert "APOLLOHOSP" in document[0].get_textpage().get_text_range()
+
+
+def test_the_maroon_of_the_title_does_not_run_into_the_tables():
+    table = pd.DataFrame({"Name": ["A", "B"], "Value": ["1", "2"]})
+    page = pypdfium2.PdfDocument(report.make_pdf([("title", "A company"), ("table", table)], "Footer"))[0]
+    pixels = page.render(scale=1).to_pil().convert("RGB").get_flattened_data()
+    assert 0.03 < sum(pixel == report.MAROON for pixel in pixels) / len(pixels) < 0.08  # only the band of the title
