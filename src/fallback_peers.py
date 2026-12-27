@@ -7,6 +7,8 @@ from src import store
 
 STOCKSCANS = "StockScans"
 INDUSTRY_BASED = "industry-based"
+SIZE_LIMIT = 10  # a suggested peer is at most ten times bigger or smaller
+MIN_PEERS = 3  # with fewer than this, the nearest in size are suggested anyway
 
 
 def refresh_industry_tags(path=None):
@@ -63,12 +65,27 @@ def industry_peers(company, universe, limit=10):
     return others.loc[distance.sort_values().index[:limit], "symbol"].tolist()
 
 
+def similar_size(company, peers, saved_peers, universe):
+    """Leave out peers that are far bigger or smaller: a tiny company's risk says little about a large one's."""
+    sizes = universe.set_index("symbol")["market_cap_cr"]
+    if not sizes.get(company, 0) > 0:  # its own size is unknown
+        return peers
+    saved_sizes = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")["market_cap_cr"]
+    peer_sizes = sizes.reindex(peers).fillna(saved_sizes)
+    # Ratios again: ten times as big and a tenth as big are equally far.
+    distance = np.log(peer_sizes[peer_sizes > 0] / sizes[company]).abs()
+    near = distance[distance <= np.log(SIZE_LIMIT)]
+    if len(near) < MIN_PEERS:
+        near = distance.nsmallest(MIN_PEERS)
+    return [peer for peer in peers if peer in near.index]
+
+
 def suggest_peers(company, saved_peers, universe):
     """Return (symbols, source). The fallback is used only when StockScans gave no peer that trades on the NSE."""
     listed = tidy_selection(company, saved_peers["symbol"].dropna())  # BSE-only peers have no symbol
     if listed:
-        return listed, STOCKSCANS
-    return industry_peers(company, universe), INDUSTRY_BASED
+        return similar_size(company, listed, saved_peers, universe), STOCKSCANS
+    return similar_size(company, industry_peers(company, universe), saved_peers, universe), INDUSTRY_BASED
 
 
 def tidy_selection(company, chosen):

@@ -31,6 +31,9 @@ def pack():
     needed = {*companies, *INDICES}
     for company in companies:
         needed.update(store.load_group(company)["peers"])
+    # Peers left out for their size can still be added by hand, so their prices are needed too.
+    peers = store.read_table("SELECT company, symbol FROM peers WHERE symbol IS NOT NULL")
+    needed.update(peers.loc[peers["company"].isin(companies), "symbol"])
     FOLDER.mkdir(exist_ok=True)
     for table in TABLES:
         rows = store.read_table(f"SELECT * FROM {table}")

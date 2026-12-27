@@ -112,3 +112,11 @@ def test_visitors_arriving_together_build_the_database_once(folder, monkeypatch)
     for visitor in visitors:
         visitor.join()
     assert len(built) == 1
+
+
+def test_peers_left_out_for_their_size_can_still_be_added_online(folder):
+    store.save_group("BIG", {"peers": []})  # PEER is saved as a peer, but was not suggested
+    hosted.pack()
+    os.remove(folder / "peer_risk.db")
+    hosted.use_packed_copy()
+    assert names("universe", "symbol") == ["BIG", "PEER"]

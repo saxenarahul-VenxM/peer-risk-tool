@@ -9,7 +9,7 @@ UNIVERSE = pd.DataFrame({
     "symbol": ["BIG", "NEAR", "FAR", "OTHER", "NOTAG"], "name": list("abcde"),
     "industry": ["Cables", "Cables", "Cables", "Banks", None],
     "market_cap_cr": [100.0, 90, 5, 100, 50]})
-NONE_SAVED = pd.DataFrame({"symbol": []})
+NONE_SAVED = pd.DataFrame({"symbol": [], "market_cap_cr": []})
 
 ANSWER = """Companies: "POLYCAB" → Polycab India Ltd (companyKey 26603, POLYCAB).
 
@@ -45,14 +45,32 @@ def test_add_and_remove_without_duplicates():
 
 
 def test_fallback_only_when_nothing_is_saved():
-    saved = pd.DataFrame({"symbol": ["OTHER", None, "OTHER"]})
+    saved = pd.DataFrame({"symbol": ["OTHER", None, "OTHER"], "market_cap_cr": 100.0})
     assert fallback_peers.suggest_peers("BIG", saved, UNIVERSE) == (["OTHER"], "StockScans")
     assert fallback_peers.suggest_peers("BIG", NONE_SAVED, UNIVERSE) == (["NEAR", "FAR"], "industry-based")
 
 
 def test_fallback_when_no_stockscans_peer_trades_on_the_nse():
-    only_bse = pd.DataFrame({"symbol": [None, None]})
+    only_bse = pd.DataFrame({"symbol": [None, None], "market_cap_cr": 100.0})
     assert fallback_peers.suggest_peers("BIG", only_bse, UNIVERSE) == (["NEAR", "FAR"], "industry-based")
+
+
+def test_suggested_peers_are_between_a_tenth_and_ten_times_the_size():
+    sizes = {"CO": 100.0, "HUGE": 1001, "TEN": 1000, "SAME": 100, "TENTH": 10, "TINY": 9}
+    universe = pd.DataFrame({"symbol": list(sizes), "industry": None, "market_cap_cr": sizes.values()})
+    saved = pd.DataFrame({"symbol": list(sizes)[1:], "market_cap_cr": 100.0})  # Yahoo's size is used where it is known
+    assert fallback_peers.suggest_peers("CO", saved, universe)[0] == ["TEN", "SAME", "TENTH"]
+    universe.loc[universe["symbol"] == "HUGE", "market_cap_cr"] = None  # not at Yahoo: StockScans' size of 100 counts
+    assert fallback_peers.suggest_peers("CO", saved, universe)[0] == ["HUGE", "TEN", "SAME", "TENTH"]
+    universe.loc[universe["symbol"] == "CO", "market_cap_cr"] = None  # its own size is unknown, so nothing can be left out
+    assert len(fallback_peers.suggest_peers("CO", saved, universe)[0]) == 5
+
+
+def test_the_three_nearest_stay_when_few_are_of_similar_size():
+    sizes = {"GIANT": 10_000.0, "TINY": 1, "SMALL": 20, "MID": 500, "BIG": 2000}
+    universe = pd.DataFrame({"symbol": list(sizes), "industry": None, "market_cap_cr": sizes.values()})
+    saved = pd.DataFrame({"symbol": list(sizes)[1:], "market_cap_cr": 1.0})
+    assert fallback_peers.suggest_peers("GIANT", saved, universe)[0] == ["SMALL", "MID", "BIG"]
 
 
 def test_no_industry_tag_means_no_suggestions():

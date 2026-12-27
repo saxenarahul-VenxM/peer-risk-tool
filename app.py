@@ -200,7 +200,7 @@ def choose_peers(company):
         "Peers", [s for s in symbols if s != company], format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", [s for s in suggested if s in names]),
         wrap=True, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
-        help="Suggested peers are already filled in. Type to search and click to add; press × to remove.")
+        help="Suggested peers are a tenth to ten times the company's size, or the three nearest if few are. Type to search and click to add; press × to remove.")
     return tidy_selection(company, chosen)
 
 
