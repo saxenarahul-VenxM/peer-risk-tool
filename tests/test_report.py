@@ -1,4 +1,5 @@
 import pandas as pd
+import pypdfium2
 import pytest
 
 from src import report
@@ -29,3 +30,11 @@ def test_page_images_shows_every_page():
     pdf = report.make_pdf([("text", "One."), ("new_page", None), ("text", "Two.")], "Footer")
     pages = report.page_images(pdf)
     assert len(pages) == 2 and all(page.height > page.width > 1000 for page in pages)
+
+
+def test_a_long_symbol_stays_on_one_line():
+    table = pd.DataFrame({"Symbol": ["APOLLOHOSP"], "Name": ["Yatharth Hospital & Trauma Care Services Limited"],
+                          "Market cap (₹ crore)": ["135,984"], "Beta": ["0.60"], "Biggest fall": ["-18.5%"], "From peak": ["-1.8%"]})
+    pdf = report.make_pdf([("table", table)], "Footer", {"APOLLOHOSP": "#d3e5f9"}, "APOLLOHOSP")
+    with pypdfium2.PdfDocument(pdf) as document:
+        assert "APOLLOHOSP" in document[0].get_textpage().get_text_range()

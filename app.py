@@ -18,10 +18,16 @@ from src.report import make_pdf, page_images
 from src.sector import sector_returns
 
 # These steps are readable on both the light and the dark page.
-BLUE, ORANGE, AQUA, GREY = "#257de0", "#e76624", "#00a888", "#8a94a3"
+BLUE, ORANGE, AQUA, GREY, PURPLE = "#257de0", "#e76624", "#00a888", "#8a94a3", "#9887ef"
+# Everywhere: blue = the chosen company, grey = indices, orange = peers. Aqua and purple = all of them mixed.
+INDEX_COLOURS = [GREY, "#5f6b7d", "#b4bcc8"]
+PEER_COLOURS = ["#d28e05", "#c9566f", "#f0a27c"]  # single peers; their average is ORANGE
+PEER_BAR = "#f0a27c"  # paler, so the company stands out
+DARK_GREY = "#6b7687"
+BLUE_BOX, ORANGE_BOX = "rgba(37, 125, 224, 0.18)", "rgba(231, 102, 36, 0.18)"  # behind names in tables, light and dark
+PDF_BOXES = {"company": "#d3e5f9", "index": "#e4e8ed", "peer": "#fbe0d3"}
 # Correlation colours: blue = move together, grey = unrelated, red = move in opposite directions.
 CORRELATION_COLOURS = [[0, "#ec4647"], [0.5, "#efefef"], [0.75, "#6aabf1"], [1, "#0e3d7e"]]
-LINE_COLOURS = [BLUE, ORANGE, AQUA, "#d28e05", "#9887ef"]
 DASHES = ["solid", "dash", "dot", "dashdot", "longdash"]  # so lines differ by pattern too, not only by colour
 DEFAULT_RISK_FREE = 6.5
 FIRST_DAY = date(2019, 1, 1)  # the first day with saved prices
@@ -35,7 +41,8 @@ DISCLAIMER = "For education only. Past risk does not predict future returns. Thi
 st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
-# the method notes at the bottom of the sidebar, a large company name, and the download button beside the menu.
+# the method notes at the bottom of the sidebar, a large company name,
+# the download button beside the menu, and the colours of the chosen peers and indices.
 st.html("""<style>
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
@@ -43,6 +50,8 @@ st.html("""<style>
     [data-testid="stLayoutWrapper"]:has(> .st-key-method) {margin-top: auto}
     .st-key-company_name h2 {font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15}
     .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
+    [data-testid="stMultiSelect"] [data-tag] {background-color: #c2500f}
+    [data-testid="stMultiSelect"] [data-tag][aria-label^="Nifty"] {background-color: #5f6b7d}
 </style>""")
 
 
@@ -143,7 +152,7 @@ def scatter_with_line(market, stock, slope, company):
         customdata=market.index.strftime("%d %b %Y"),
         hovertemplate="%{customdata}<br>Nifty 50 %{x:.1f}%, " + company + " %{y:.1f}%<extra></extra>"))
     figure.add_scatter(x=[end * 100 for end in ends], y=[value * 100 for value in fitted], mode="lines",
-                       name=f"Regression line: slope {slope:.2f} (beta)", line=dict(color=ORANGE, width=3), hoverinfo="skip")
+                       name=f"Regression line: slope {slope:.2f} (beta)", line=dict(color=GREY, width=3), hoverinfo="skip")
     figure.update_xaxes(title="Nifty 50, move in a day", ticksuffix="%")
     figure.update_yaxes(title=f"{company}, move in a day", ticksuffix="%")
     show(figure, 400, f"Daily moves of {company} against the Nifty 50; the regression line has a slope of {slope:.2f}")
@@ -152,7 +161,7 @@ def scatter_with_line(market, stock, slope, company):
 def line_chart(dates, lines, height=340, value_format=",.0f", unit="", alt=""):
     figure = go.Figure()
     for (name, (values, colour)), dash in zip(lines.items(), DASHES):
-        figure.add_scatter(x=dates, y=values, name=name, mode="lines", line=dict(color=colour, width=2, dash=dash),
+        figure.add_scatter(x=dates, y=values, name=name, mode="lines", line=dict(color=colour, width=3 if colour == BLUE else 2, dash=dash),
                            hovertemplate="%{y:" + value_format + "}" + unit)
     figure.update_layout(hovermode="x unified", showlegend=len(lines) > 1)
     figure.update_xaxes(hoverformat="%d %b %Y", **day_ticks(dates))
@@ -166,9 +175,46 @@ def heatmap(matrix, names, alt, colour_bar=True):
         z=matrix, x=names, y=names, zmin=-1, zmax=1, colorscale=CORRELATION_COLOURS, xgap=2, ygap=2,
         texttemplate="%{z:.2f}" if small else None, showscale=colour_bar, colorbar=dict(title="Correlation", thickness=12),
         hovertemplate="%{y} and %{x}: %{z:.2f}<extra></extra>"))
-    figure.update_yaxes(autorange="reversed")
-    figure.update_xaxes(tickangle=-45)
+    figure.update_yaxes(autorange="reversed", **axis_names(names))
+    figure.update_xaxes(tickangle=-45, **axis_names(names))
+    # A blue box around the row of the company, which is the first.
+    figure.add_shape(type="rect", x0=-0.5, x1=len(names) - 0.5, y0=-0.5, y1=0.5, line=dict(color=BLUE, width=3))
     show(figure, 160 + 26 * max(len(names), 8), alt)
+
+
+def axis_names(symbols):
+    """For a chart's axis: the company's name in bold."""
+    return dict(tickvals=list(symbols), ticktext=[f"<b>{symbol}</b>" if symbol == company else symbol for symbol in symbols])
+
+
+def marked(name):
+    """For a table: the name in a box of its colour."""
+    if name in STRATEGIES.values() and name not in INDICES.values():  # a mix is neither the company nor a peer
+        return name
+    colour = "blue" if name == company else "gray" if name in INDICES.values() else "orange"
+    return f":{colour}-background[{name}]"
+
+
+def colour_key():
+    st.markdown(f":blue-background[{company}] :gray-background[Indices]{' :orange-background[Peers]' if peers else ''}")
+
+
+def symbol_boxes(symbols):
+    # No colour for the letters: the page does not run again when the theme changes, so they could vanish.
+    return [f"background-color: {BLUE_BOX}; font-weight: bold" if symbol == company else f"background-color: {ORANGE_BOX}"
+            for symbol in symbols]
+
+
+def peer_colours(table):
+    """Blue for the row of the chosen company, which is the first, and red for the falls: the deeper, the redder."""
+    styles = pd.DataFrame("", index=table.index, columns=table.columns)
+    styles.iloc[0] = f"font-weight: bold; background-color: {BLUE_BOX}"
+    styles["Symbol"] = symbol_boxes(table["Symbol"])
+    for column in ("Biggest fall", "From peak"):
+        # The same scale for every company, so a colour means the same fall on every page.
+        styles[column] = [f"background-color: rgba(236, 70, 71, {-fall / 100 * 0.8:.3f})" for fall in table[column]]
+    styles.loc[0, ["Biggest fall", "From peak"]] += "; font-weight: bold"
+    return styles
 
 
 def big_move_texts(moves):
@@ -359,12 +405,15 @@ def compare_chart(others, peers, start):
         st.info("These have fewer than 20 days of prices in common. Remove one, or choose a longer period.",
                 icon=":material/info:")
         return
-    line_chart(lines.index, {name: (lines[name], colour) for name, colour in zip(lines, LINE_COLOURS)}, 420, ",.1f",
+    grey, orange = iter(INDEX_COLOURS), iter(PEER_COLOURS)
+    colours = {name: BLUE if name == company else next(grey) if name in INDICES.values() else
+               ORANGE if name.startswith("Peers (") else next(orange) for name in lines}
+    line_chart(lines.index, {name: (lines[name], colours[name]) for name in lines}, 420, ",.1f",
                alt=f"{', '.join(lines)} from a common start of 100")
     if one_day:  # one day's move cannot show risk, so only the return is shown
         table = pd.DataFrame({"total_return": lines.iloc[-1] / 100 - 1})
         st.markdown(explain.comparison(table, company))
-        st.table(pd.DataFrame({"Return in one day": table["total_return"].map(explain.pct)}))
+        st.table(pd.DataFrame({"Return in one day": table["total_return"].map(explain.pct)}).rename(index=marked))
         note(f"From the close on {explain.long_date(lines.index[0])} to the close on "
              f"{explain.long_date(lines.index[1])}. Only one price a day is saved, so moves within a day are not shown.")
         return
@@ -372,13 +421,16 @@ def compare_chart(others, peers, start):
     st.markdown(explain.comparison(table, company))
     st.table(pd.DataFrame({
         "Total return": table["total_return"].map(explain.pct),
-        f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}))
+        f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}).rename(index=marked))
     note(f"All lines start at 100 on {explain.long_date(lines.index[0])}.")
 
 
+key_place = st.empty()
 st.header("Price")
 row = st.columns(2)
 peers = choose_peers(company, row[1], wrap=False)  # a change here changes the whole page
+with key_place:
+    colour_key()
 others = row[0].multiselect(
     "Compare with an index or a peer", [*INDICES, *peers], format_func=label, max_selections=3, key=f"compare_{company}",
     default=[store.NIFTY, "^CRSLDX"],  # Nifty 50 and Nifty 500
@@ -486,6 +538,7 @@ warn_about(warnings)
 for split_off_text in split_offs:
     note(split_off_text)
 
+colour_key()
 risk_tab, correlation_tab, regression_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
     ["Risk", "Correlation", "Regression", "Portfolio", "Backtest", *(["Crisis"] if crisis_on else [])])
 
@@ -515,13 +568,14 @@ with risk_tab:
             "Beta": stocks["beta"].get(item), "Biggest fall": stocks["biggest_fall"].get(item) * 100,
             "From peak": stocks["from_peak"].get(item) * 100})
     peer_table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
-    st.dataframe(peer_table, hide_index=True, height="content", placeholder="–", column_config={
+    st.dataframe(peer_table.style.apply(peer_colours, axis=None), hide_index=True, height="content", placeholder="–", column_config={
         "Symbol": st.column_config.TextColumn(pinned=True, width=125),
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
         "Biggest fall": st.column_config.NumberColumn(format="%.1f%%", help="Worst fall from a peak in these dates."),
         "From peak": st.column_config.NumberColumn(format="%.1f%%", help="How far the latest price is below the highest one."),
         "Market cap (₹ crore)": st.column_config.NumberColumn(format="localized",
                                                               help="Company size. 1 crore = 10 million.")})
+    note("The deeper the red, the bigger the fall.")
     if skipped:
         with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]", type="compact"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
@@ -556,14 +610,15 @@ with risk_tab:
         st.markdown(f"**{company}** (blue) ranks **{position} of {len(ranked)}**, where 1 is the biggest swings.")
         figure = go.Figure(go.Bar(
             x=ranked * 100, y=ranked.index, orientation="h", text=[explain.pct(value) for value in ranked],
-            marker=dict(color=[BLUE if symbol == company else GREY for symbol in ranked.index], cornerradius=4),
+            marker=dict(color=[BLUE if symbol == company else PEER_BAR for symbol in ranked.index], cornerradius=4),
             textposition="inside", insidetextanchor="start",  # at the start of the bar, away from the dashed line
             textfont_color="black",
             hovertemplate="%{y}: %{x:.1f}% a year<extra></extra>"))
         figure.update_xaxes(showgrid=False, showticklabels=False, range=[0, ranked.max() * 115])  # room for the dashed line's label
         middle = ranked.drop(company).median()  # the same number as in the headline
-        figure.add_vline(x=middle * 100, line=dict(color=ORANGE, width=2, dash="dash"),
-                         annotation=dict(text=f"Middle value of the peers {explain.pct(middle)}", font_color=ORANGE, yanchor="bottom",
+        figure.update_yaxes(**axis_names(ranked.index))
+        figure.add_vline(x=middle * 100, line=dict(color=DARK_GREY, width=2, dash="dash"),
+                         annotation=dict(text=f"Middle value of the peers {explain.pct(middle)}", yanchor="bottom",
                                          xanchor="right"),
                          annotation_position="top")
         show(figure, 90 + 28 * len(ranked), f"{company} ranks {position} of {len(ranked)} by annualised standard deviation")
@@ -578,7 +633,7 @@ with correlation_tab:
         rolling = result["rolling"]
         if rolling["values"]:
             st.subheader("Average correlation over time")
-            line_chart(rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], BLUE)}, 260, ".2f",
+            line_chart(rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], AQUA)}, 260, ".2f",
                        alt=f"Rolling correlation, latest {rolling['values'][-1]:.2f}")
 
         # ---------- 4. Sector and Nifty
@@ -637,7 +692,8 @@ with portfolio_tab:
         left, right = st.columns([1, 2])
         with left:
             weights = st.data_editor(
-                pd.DataFrame({"Symbol": members, "Weight": [round(100 / len(members), 2)] * len(members)}),
+                pd.DataFrame({"Symbol": members, "Weight": [round(100 / len(members), 2)] * len(members)})
+                .style.apply(symbol_boxes, subset=["Symbol"]),
                 key=f"weights_{'_'.join(members)}", hide_index=True, disabled=["Symbol"], height="content",
                 column_config={"Weight": st.column_config.NumberColumn(min_value=0.0, max_value=1000.0, format="%.2f")})
         with right:
@@ -665,7 +721,7 @@ with backtest_tab:
     if not has_peers:  # with one stock both strategies are the same
         curves = {company: result["curves"]["buy_and_hold"], STRATEGIES["nifty"]: result["curves"]["nifty"]}
     lakh = {name: ([value / 100_000 for value in values], colour)
-            for (name, values), colour in zip(curves.items(), [BLUE, AQUA, GREY] if has_peers else [BLUE, GREY])}
+            for (name, values), colour in zip(curves.items(), [AQUA, PURPLE, GREY] if has_peers else [BLUE, GREY])}
     line_chart(result["dates"], lakh, value_format=".2f", unit=" lakh", alt=f"Growth of ₹1 lakh: {', '.join(curves)}")
     note("Value of ₹1 lakh (₹100,000) invested on the first day.")
     days = pd.to_datetime(result["dates"])
@@ -674,7 +730,7 @@ with backtest_tab:
                            "Annualised return": table["annual_return"].map(explain.pct),
                            "Maximum drawdown": table["max_drawdown"].map(explain.pct),
                            "Sharpe ratio": table["sharpe"].map("{:.2f}".format)})
-    st.table(backtest_table)
+    st.table(backtest_table.rename(index=marked))
     if (days[-1] - days[0]).days < 365:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")
@@ -757,18 +813,18 @@ def research():
         blocks += [
             ("heading", "2. Who swings the most?"),
             ("text", f"**{company}** ranks **{position} of {len(ranked)}**, where 1 is the biggest swings."),
-            ("bars", (ranked, [BLUE if symbol == company else GREY for symbol in ranked.index], middle)),
+            ("bars", (ranked, [BLUE if symbol == company else PEER_BAR for symbol in ranked.index], middle)),
             ("heading", "3. Do they move together?"), ("text", explain.sector_effect(average)),
             ("heatmap", (result["correlation"], members, CORRELATION_COLOURS))]
         if rolling["values"]:
             blocks += [("subheading", "Average correlation over time"),
-                       ("lines", (rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], BLUE)}))]
+                       ("lines", (rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], AQUA)}))]
         blocks += [("heading", "4. The peers as one sector line"),
                    ("text", explain.sector_vs_market(sector["beta"], sector["correlation"])),
                    ("note", "The line itself is in the first chart, \"Growth from 100\".")]
 
     blocks += [("heading", "5. The market or the industry?"), *(("text", text) for text in regression_texts),
-               ("dots", (daily[store.NIFTY], daily[company], alone.loc["Nifty 50", "estimate"], company, BLUE, ORANGE)),
+               ("dots", (daily[store.NIFTY], daily[company], alone.loc["Nifty 50", "estimate"], company, BLUE, GREY)),
                ("table", named(regression_table, "")),
                ("note", "In brackets: the range that probably holds the true number (95%).")]
 
@@ -807,7 +863,9 @@ def research():
 
 @st.dialog("Preview", width="medium")
 def preview(blocks):
-    pdf = make_pdf(blocks, f"Peer Risk Tool. {DISCLAIMER}")
+    boxes = {**{name: PDF_BOXES["index"] for name in INDICES.values()}, **{peer: PDF_BOXES["peer"] for peer in peers},
+             company: PDF_BOXES["company"]}
+    pdf = make_pdf(blocks, f"Peer Risk Tool. {DISCLAIMER}", boxes, company)
     st.download_button("Download", pdf, file_name=f"{company}-risk-{result['end']}.pdf", mime="application/pdf",
                        icon=":material/download:", type="primary", on_click="ignore")
     with st.container(height=600):

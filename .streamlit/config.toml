@@ -8,6 +8,10 @@ showSidebarBorder = true
 showWidgetBorder = true
 paddingTop = "1rem"
 paddingBottom = "3rem"
+# The boxes behind names, the same as in the tables: company, peers, indices.
+blueBackgroundColor = "rgba(37, 125, 224, 0.18)"
+orangeBackgroundColor = "rgba(231, 102, 36, 0.18)"
+grayBackgroundColor = "rgba(138, 148, 163, 0.25)"
 
 [theme.light]
 primaryColor = "#1f6fd0"

@@ -1,4 +1,5 @@
 """Run the real dashboard page against a small made-up database."""
+import json
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -36,6 +37,11 @@ def app(tmp_path, monkeypatch):
     page.session_state["opened"] = True  # skip the landing page
     page.session_state["company"] = "POLYCAB"
     return page
+
+
+def line_names(table):
+    """The names in a table's first column, without their colours."""
+    return [re.sub(r"^:\w+-background\[|\]$", "", name) for name in table.value.index]
 
 
 def text(app):
@@ -109,7 +115,7 @@ def test_search_box_covers_every_company(app):
 
 
 def test_all_weights_zero_shows_a_message(app, monkeypatch):
-    zero = lambda table, **_: table.assign(Weight=0.0)
+    zero = lambda table, **_: table.data.assign(Weight=0.0)
     monkeypatch.setattr(st, "data_editor", zero)  # the test tool cannot type into an editable table
     app.run()
     assert not app.exception
@@ -184,7 +190,7 @@ def test_price_chart_and_comparison(app):
     candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0}, index=days))
     app.run()
     assert not app.exception
-    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 2)"]  # chosen for you
+    assert line_names(app.table[0]) == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 2)"]  # chosen for you
     app.session_state["kind"] = "Candles"
     app.session_state["period"] = "Max"
     app.run()
@@ -192,7 +198,7 @@ def test_price_chart_and_comparison(app):
     app.session_state["kind"] = "Compare"
     app.main.multiselect[0].set_value([NIFTY, "KEI"]).run()
     assert not app.exception
-    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI", "Peers (average of 2)"]
+    assert line_names(app.table[0]) == ["POLYCAB", "Nifty 50", "KEI", "Peers (average of 2)"]
 
 
 def test_a_company_without_candles_still_has_a_line(app):
@@ -272,7 +278,7 @@ def test_peers_are_chosen_beside_the_chart_and_change_the_whole_page(app):
     assert [box.label for box in app.main.multiselect] == ["Compare with an index or a peer", "Peers"]
     app.main.multiselect[1].set_value(["ALONE"]).run()
     assert not app.exception
-    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 1)"]  # the price chart
+    assert line_names(app.table[0]) == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 1)"]  # the price chart
     assert app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "ALONE"]  # the peers table
     button(app, "Start page").click().run()
     assert app.multiselect[0].value == ["ALONE"]
@@ -289,7 +295,7 @@ def test_peers_without_prices_draw_no_line(app):
     store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, ?)", [("EMPTY", "EMPTY Limited")])
     app.run()
     app.main.multiselect[1].set_value(["EMPTY"]).run()
-    assert not app.exception and app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "Nifty 500"]
+    assert not app.exception and line_names(app.table[0]) == ["POLYCAB", "Nifty 50", "Nifty 500"]
 
 
 def test_nothing_is_said_twice(app):
@@ -319,7 +325,7 @@ def test_a_company_without_peers_is_compared_with_the_nifty(app):
     app.main.multiselect[1].set_value([]).run()
     assert "No peers are chosen, so it is compared with the Nifty 50" in text(app)
     assert "ranks" not in text(app) and "2. Who swings the most?" not in [header.value for header in app.header]
-    assert app.tabs[4].table[0].value.index.tolist() == ["POLYCAB", "Nifty 50"]  # the same line is not shown twice
+    assert line_names(app.tabs[4].table[0]) == ["POLYCAB", "Nifty 50"]  # the same line is not shown twice
     assert "hindsight" not in text(app)
     app.main.multiselect[1].set_value(["LATE"]).run()  # chosen, but too new for five years
     assert not app.exception and "None of its peers has enough prices in these dates" in text(app)
@@ -401,9 +407,9 @@ def pdf_calls(monkeypatch):
     calls = {"blocks": [], "made": [], "shown": [], "offered": []}
     make = report.make_pdf
 
-    def spy(blocks, footer):
+    def spy(blocks, *options):
         calls["blocks"].append(blocks)
-        calls["made"].append(make(blocks, footer))
+        calls["made"].append(make(blocks, *options))
         return calls["made"][-1]
     monkeypatch.setattr(report, "make_pdf", spy)
     monkeypatch.setattr(st, "image", lambda images, **_: calls["shown"].append(images))
@@ -439,7 +445,43 @@ def test_pdf_preview_without_peers(app, pdf_calls):
 
 
 def test_pdf_preview_with_all_weights_at_zero(app, pdf_calls, monkeypatch):
-    monkeypatch.setattr(st, "data_editor", lambda data, **_: data.assign(Weight=0.0))
+    monkeypatch.setattr(st, "data_editor", lambda data, **_: data.data.assign(Weight=0.0))
     app.run()
     app.button(key="open_pdf").click().run()
     assert not app.exception and pdf_calls["shown"][0]
+
+
+def cell_style(shown, row, column):
+    """The colours of one cell. pandas names it row0_col1 and writes them between the next { and }."""
+    css = shown.proto.arrow_data.styler.styles
+    name = f"row{row}_col{column}"
+    return css.split(name)[1].split("{")[1].split("}")[0] if name in css else ""
+
+
+def test_peers_table_marks_the_company_and_shades_the_falls(app):
+    app.run()
+    shown = app.dataframe[0]
+    assert shown.value["Symbol"][0] == "POLYCAB"
+    assert all("font-weight: bold" in cell_style(shown, 0, column) for column in range(6))
+    assert cell_style(shown, 0, 1) != cell_style(shown, 1, 1) == ""
+    # The box of the symbol has the colour, not its letters: blue for the company, orange for the peers.
+    assert "background-color: rgba(37, 125, 224" in cell_style(shown, 0, 0)
+    assert "background-color: rgba(231, 102, 36" in cell_style(shown, 1, 0)
+    assert not re.search(r"[ ;]color:", shown.proto.arrow_data.styler.styles)
+    for column, name in ((4, "Biggest fall"), (5, "From peak")):
+        depth = [float(re.search(r"rgba\(236, 70, 71, ([\d.]+)\)", cell_style(shown, row, column))[1]) for row in range(len(shown.value))]
+        assert depth == [pytest.approx(-fall / 100 * 0.8, abs=0.001) for fall in shown.value[name]]
+
+
+def test_company_indices_and_peers_keep_their_colours_everywhere(app):
+    app.run()
+    app.main.multiselect[0].set_value(["^NSEI", "KEI"]).run()
+    assert not app.exception
+    charts = [json.loads(chart.proto.spec)["data"] for chart in app.get("plotly_chart")]
+    lines = {line["name"]: line["line"] for chart in charts for line in chart if line.get("mode") == "lines"}
+    assert lines["POLYCAB"]["color"] == "#257de0" and lines["POLYCAB"]["width"] > lines["Nifty 50"]["width"]
+    assert lines["Nifty 50"]["color"] == "#8a94a3" and lines["Peers (equal weight)"]["color"] == "#e76624"
+    others = [line["color"] for name, line in lines.items() if name != "POLYCAB"]
+    assert "#257de0" not in others  # blue is only ever the chosen company
+    assert app.table[0].value.index.tolist()[:3] == [":blue-background[POLYCAB]", ":gray-background[Nifty 50]", ":orange-background[KEI]"]
+    assert text(app).count(":blue-background[POLYCAB]") == 2  # the key, at the top and above the panels

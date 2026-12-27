@@ -12,6 +12,7 @@ import pandas as pd
 import pypdfium2
 from fpdf import FPDF
 from fpdf.enums import TableCellFillMode
+from fpdf.fonts import FontFace
 from matplotlib.figure import Figure
 
 FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"  # these fonts have ₹, √ and Σ; the PDF built-in ones do not
@@ -20,9 +21,11 @@ WIDTH = 180  # mm between the margins of an A4 page
 
 
 class Report(FPDF):
-    def __init__(self, footer):
+    def __init__(self, footer, colours, company):
         super().__init__()
         self.footer_text = footer
+        self.colours = colours  # {name: colour of its box}, for the company, the indices and the peers
+        self.company = company  # its name is bold in tables and charts
         for style, name in [("", "DejaVuSans"), ("B", "DejaVuSans-Bold"), ("I", "DejaVuSans-Oblique")]:
             self.add_font("body", style, FONTS / f"{name}.ttf")
         self.set_margins(15, 15)
@@ -63,22 +66,32 @@ class Report(FPDF):
 
     def draw_table(self, frame):
         """A table. Columns of numbers go to the right, texts to the left."""
-        self.set_font("body", "", 8)
+        self.set_font("body", "B", 8)  # bold while measuring, as the company's row is
         self.set_text_color(*INK)
         self.set_draw_color(*LINE)
         rows = [[str(value) for value in row] for row in frame.itertuples(index=False)]
         columns = [[str(name), *(row[place] for row in rows)] for place, name in enumerate(frame.columns)]
-        widths = [min(max(len(value) for value in column), 60) + 4 for column in columns]
+        widths = [min(max(self.get_string_width(value) for value in column), 55) + 4 for column in columns]
+        self.set_font("body", "", 8)
         numbers = [all(re.match(r"[-–\d]", value) for value in column[1:]) for column in columns]
         with self.table(width=WIDTH, col_widths=widths, line_height=5, padding=1, markdown=False, borders_layout="HORIZONTAL_LINES",
                         cell_fill_mode=TableCellFillMode.NONE,
                         text_align=["RIGHT" if is_number else "LEFT" for is_number in numbers]) as table:
-            for values in [[column[0] for column in columns], *rows]:
-                table.row(values)
+            table.row([column[0] for column in columns])
+            for values in rows:
+                bold = "B" if values[0] == self.company else ""
+                row = table.row()
+                row.cell(values[0], style=FontFace(emphasis=bold, fill_color=self.colours.get(values[0])))
+                for value in values[1:]:
+                    row.cell(value, style=FontFace(emphasis=bold))
         self.ln(3)
 
     def chart(self, figure):
-        """A drawn figure, as wide as the page."""
+        """A drawn figure, as wide as the page, with the names on its axes in boxes of their colours."""
+        for name in [*figure.axes[0].get_xticklabels(), *figure.axes[0].get_yticklabels()]:
+            if name.get_text() in self.colours:
+                name.set_bbox({"facecolor": self.colours[name.get_text()], "edgecolor": "none", "pad": 1.5})
+                name.set_fontweight("bold" if name.get_text() == self.company else "normal")
         picture = io.BytesIO()
         figure.savefig(picture, format="png", dpi=170)
         wide, high = figure.get_size_inches()
@@ -121,8 +134,8 @@ def room_together(blocks):
     return room
 
 
-def make_pdf(blocks, footer):
-    pdf = Report(footer)
+def make_pdf(blocks, footer, colours=None, company=None):
+    pdf = Report(footer, colours or {}, company)
     for place, (kind, content) in enumerate(blocks):
         if kind in (*HEADINGS, "table"):
             room = room_together(blocks[place:])
@@ -165,7 +178,7 @@ def line_figure(dates, lines, unit=""):
     """lines: {name: (values, colour)}"""
     figure, axes = empty_figure(3)
     for (name, (values, colour)), dash in zip(lines.items(), ["-", "--", ":", "-."]):
-        axes.plot(pd.to_datetime(dates), values, dash, color=colour, linewidth=1.4, label=name)
+        axes.plot(pd.to_datetime(dates), values, dash, color=colour, linewidth=2 if dash == "-" else 1.4, label=name)
     axes.grid(axis="y", color="#e5e9f0", linewidth=0.7)
     axes.yaxis.set_major_formatter(lambda value, _: f"{value:,.10g}{unit}")
     figure.legend(loc="outside upper left", ncols=2, frameon=False, fontsize=8)
@@ -177,7 +190,7 @@ def bar_figure(values, colours, middle):
     figure, axes = empty_figure(0.9 + 0.3 * len(values))
     bars = axes.barh(values.index, values * 100, color=colours, height=0.7)
     axes.bar_label(bars, [f"{value * 100:.1f}%" for value in values], padding=3, fontsize=8)
-    axes.axvline(middle * 100, color="#e76624", linestyle="--", linewidth=1.4)
+    axes.axvline(middle * 100, color="#475569", linestyle="--", linewidth=1.4)
     axes.set_title(f"Dashed line: middle value of the peers, {middle * 100:.1f}%", fontsize=8, color="#475569", loc="left")
     axes.set_xticks([])
     axes.margins(x=0.1)
