@@ -183,16 +183,19 @@ def label(symbol):
 # ---------- Inputs: the same ones on the landing page and in the sidebar of the results page
 
 def choose_company():
-    company = st.selectbox("Company", companies, format_func=label, filter_mode="contains",
-                           key=remember("company", "POLYCAB" if "POLYCAB" in companies else companies[0]),
-                           help=f"Type a name or symbol. {len(companies):,} NSE companies are here.")
+    return st.selectbox("Company", companies, index=None, format_func=label, filter_mode="contains",
+                        key=remember("company", None), placeholder="Type a company name or symbol",
+                        help=f"Type a name or symbol. {len(companies):,} NSE companies are here.")
+
+
+def choose_peers(company):
     suggested, _ = suggest_peers(company, load_saved_peers(company, version), universe)
     chosen = st.multiselect(
         "Peers", [s for s in symbols if s != company], format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", [s for s in suggested if s in names]),
         wrap=True, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
         help="Suggested peers are already filled in. Type to search and click to add; press × to remove.")
-    return company, tidy_selection(company, chosen)
+    return tidy_selection(company, chosen)
 
 
 def choose_dates():
@@ -212,22 +215,25 @@ def choose_crisis():
     return stress, calm, risk_free
 
 
-def choose_inputs():
-    company, peers = choose_company()
+def choose_the_rest(company):
+    peers = choose_peers(company)
     dates = choose_dates()
     with st.expander("Crisis windows and risk-free rate", icon=":material/tune:"):
-        return company, peers, dates, *choose_crisis()
+        return peers, dates, *choose_crisis()
 
 
 # ---------- Page 1: the landing page
 
-if not st.session_state.get("opened"):
+if not (st.session_state.get("opened") and st.session_state.get("company")):
+    open_page(False)  # if the company was cleared on the results page, wait for Analyse again
     st.title("Peer Risk Tool")
     st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
                 "Choose a company to see its price since listing, its risk, and how it compares.")
     with st.container(border=True):
-        company, *_ = choose_inputs()
-        st.button(f"Analyse {company}", type="primary", icon=":material/monitoring:", width="stretch",
+        company = choose_company()
+        if company:
+            choose_the_rest(company)
+        st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:", width="stretch",
                   on_click=open_page, args=[True])
     st.caption(f"Latest price: {last_price}. {DISCLAIMER}")
     st.stop()
@@ -237,7 +243,8 @@ if not st.session_state.get("opened"):
 with st.sidebar:
     st.button("Start page", icon=":material/arrow_back:", on_click=open_page, args=[False])
     st.header("Choose what to compare")
-    company, peers, dates, stress, calm, risk_free = choose_inputs()
+    company = choose_company()
+    peers, dates, stress, calm, risk_free = choose_the_rest(company)
 saved_peers = load_saved_peers(company, version)
 suggested, source = suggest_peers(company, saved_peers, universe)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out

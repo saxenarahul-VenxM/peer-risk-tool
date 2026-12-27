@@ -35,7 +35,7 @@ Run the tests with:
 
 ## The two pages
 
-1. **Start page.** Choose the company, peers, dates, crisis windows and risk-free rate, then press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
+1. **Start page.** Choose a company. Its suggested peers, the dates, and the crisis windows and risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
 2. **Results.** What the company does, then its price as candles or a line, then the risk panels.
 
 **The price chart** starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.

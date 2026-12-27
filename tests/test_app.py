@@ -1,4 +1,6 @@
 """Run the real dashboard page against a small made-up database."""
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -24,10 +26,12 @@ def app(tmp_path, monkeypatch):
     rows = [(symbol, day, prices[i, j]) for j, symbol in enumerate([*symbols, NIFTY])
             for i, day in enumerate(dates) if symbol != "LATE" or day > "2025-06-01"]
     store.write_rows("INSERT INTO prices VALUES (?, ?, ?)", rows)
+    monkeypatch.setattr(precompute, "ProcessPoolExecutor", ThreadPoolExecutor)  # four companies do not need a process per core
     precompute.precompute_all()
     monkeypatch.setattr(candles, "FOLDER", tmp_path / "candles")
     page = AppTest.from_file("../app.py", default_timeout=60)
     page.session_state["opened"] = True  # skip the landing page
+    page.session_state["company"] = "POLYCAB"
     return page
 
 
@@ -150,6 +154,24 @@ def test_landing_page_choices_are_kept_on_the_next_page_and_back(app):
     assert len(app.tabs) == 0 and app.selectbox[0].value == "KEI" and app.multiselect[0].value == ["ALONE"]
 
 
+def test_landing_page_starts_with_no_company(app):
+    app.session_state["opened"] = False
+    app.session_state["company"] = None
+    app.run()
+    assert not app.exception and app.selectbox[0].value is None
+    assert len(app.multiselect) == 0 and len(app.date_input) == 0 and button(app, "Analyse").disabled
+    app.selectbox[0].set_value("KEI").run()
+    assert len(app.multiselect) == 1 and not button(app, "Analyse").disabled
+
+
+def test_landing_page_returns_when_the_company_is_cleared(app):
+    app.run()
+    app.sidebar.selectbox[0].set_value(None).run()
+    assert not app.exception and len(app.tabs) == 0 and button(app, "Analyse").disabled
+    app.selectbox[0].set_value("KEI").run()
+    assert len(app.tabs) == 0  # waits for Analyse
+
+
 def test_price_chart_and_comparison(app):
     days = pd.bdate_range("2010-01-01", "2026-12-24")
     candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0}, index=days))
@@ -166,3 +188,10 @@ def test_price_chart_and_comparison(app):
 def test_a_company_without_candles_still_has_a_line(app):
     app.run()
     assert not app.exception and "No candles are saved" in text(app)
+
+
+def test_results_are_the_same_with_real_processes(app, monkeypatch):
+    before = store.load_group("POLYCAB")
+    monkeypatch.setattr(precompute, "ProcessPoolExecutor", lambda: ProcessPoolExecutor(2))
+    precompute.precompute_all()
+    assert before and store.load_group("POLYCAB") == before
