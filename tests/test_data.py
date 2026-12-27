@@ -219,3 +219,10 @@ def test_one_stock_failing_at_yahoo_does_not_stop_the_others(monkeypatch):
     monkeypatch.setattr(fetch_prices.yf, "download", lambda *args, **options: table)
     prices, _ = fetch_prices.download(["GOOD", "BAD"], "2024-01-01")
     assert list(prices) == ["GOOD"] and prices["GOOD"].tolist() == [10, 11]
+
+
+def test_late_starts_reads_only_the_late_peers():
+    from src.clean import late_starts
+    skipped = {"NEW": "prices start only on 2025-02-19, too late for this date range",
+               "GAP": "a gap of more than 3 trading days in its prices"}
+    assert late_starts(skipped) == {"NEW": "2025-02-19"}

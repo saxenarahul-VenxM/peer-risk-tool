@@ -4,7 +4,7 @@ How risky is an Indian listed stock next to its peers, and do they all fall toge
 
 Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows seven panels:
 
-1. **Peer table:** size, debt, yearly swing and beta
+1. **Peer table:** size, yearly swing and beta
 2. **Standard deviation:** who swings the most
 3. **Correlation heatmap:** who moves with whom
 4. **Sector line:** the peers as one index, against the Nifty 50
@@ -75,7 +75,7 @@ Run the tests with:
 |---|---|
 | List of companies | NSE's public equity list |
 | Daily prices, Nifty 50, industry, market cap | Yahoo Finance, through `yfinance` |
-| Peers, and their debt to equity | StockScans |
+| Peers | StockScans |
 
 Everything is stored in one SQLite file, `data/peer_risk.db`. **The dashboard only reads this file.** It never contacts Yahoo, NSE or StockScans. Results for the suggested peers are worked out in advance, so a page opens quickly. Changing the peers or dates recalculates just those few stocks.
 

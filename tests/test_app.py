@@ -73,7 +73,7 @@ def test_peers_can_be_removed_and_added(app):
     assert not app.exception
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
-    assert table.columns[:2].tolist() == ["Symbol", "Name"] and "Source" not in table
+    assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Annualised std dev", "Beta"]
     app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception and "No peers chosen" in text(app)
 
@@ -207,3 +207,19 @@ def test_peers_that_are_not_on_nse_are_not_mentioned(app):
         db.execute("INSERT INTO skipped_peers VALUES ('POLYCAB', 'Bombay Only Ltd', 'not on NSE''s main equity list')")
     app.run()
     assert not app.exception and app.dataframe[1].value["Company"].tolist() == ["LATE Limited"]
+
+
+def test_dates_can_start_where_the_oldest_skipped_company_starts(app):
+    app.run()
+    assert not any("Back to" in item.label for item in app.button)
+    button(app, "Start the dates from 2 June 2025").click().run()
+    assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI", "LATE"]
+    assert str(app.sidebar.date_input[0].value[0]) == "2025-06-02"
+    button(app, "Back to").click().run()
+    assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI"]
+
+
+def test_swings_chart_marks_the_middle_value(app):
+    app.run()
+    charts = [chart.proto.spec for chart in app.get("plotly_chart")]
+    assert sum("Middle value" in chart for chart in charts) == 1

@@ -7,12 +7,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src import backtest, candles, compare, explain, hosted, regimes, store
-from src.clean import last_long_gap
+from src.clean import last_long_gap, late_starts
 from src.fallback_peers import suggest_peers, tidy_selection
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation
 from src.portfolio import portfolio_risk
-from src.precompute import analyse, default_range
+from src.precompute import MIN_DAYS, analyse, default_range
 
 # These steps are readable on both the light and the dark page.
 BLUE, ORANGE, AQUA, GREY = "#257de0", "#e76624", "#00a888", "#8a94a3"
@@ -149,6 +149,10 @@ def pick_window(label, key, value, first, last, help_text):
 
 def as_dates(window):
     return tuple(date.fromisoformat(day) for day in window)
+
+
+def set_dates(start, end):
+    st.session_state["dates"] = as_dates((start, end))
 
 
 def open_page(results):
@@ -345,6 +349,8 @@ with st.spinner("Loading results…"):
         windows = compare_choice(company, tuple(peers), calm, stress, version)
 
 st.header("Risk next to the peers")
+if dates != default_dates:
+    st.button("Back to the last 5 years", icon=":material/undo:", on_click=set_dates, args=default_dates)
 if "error" in result:
     st.error(result["error"], icon=":material/error:")
     st.caption(f"Data last updated {version}. Latest price: {last_price}.")
@@ -400,10 +406,9 @@ with risk_tab:
         details = by_symbol.loc[item] if item in by_symbol.index else None
         rows.append({
             "Symbol": item, "Name": names[item],
-            "Annualised std dev": stocks["annual_std"].get(item, float("nan")) * 100,
-            "Beta": stocks["beta"].get(item),
             "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
-            "Debt to equity": details["debt_to_equity"] if details is not None else None})
+            "Annualised std dev": stocks["annual_std"].get(item, float("nan")) * 100,
+            "Beta": stocks["beta"].get(item)})
     table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
     st.dataframe(table, hide_index=True, height="content", placeholder="–", column_config={
         "Symbol": st.column_config.TextColumn(pinned=True, width=125),
@@ -411,17 +416,23 @@ with risk_tab:
                                                             help="Size of normal swings over a year."),
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
         "Market cap (₹ crore)": st.column_config.NumberColumn(format="localized",
-                                                              help="Company size. 1 crore = 10 million."),
-        "Debt to equity": st.column_config.NumberColumn(format="%.2f",
-                                                        help="Borrowed money for each rupee of owners' money.")})
+                                                              help="Company size. 1 crore = 10 million.")})
     st.caption("A higher standard deviation means bigger swings. A beta above 1 means bigger moves than the market. "
-               "Market cap is company size. Debt to equity is borrowed money per rupee of owners' money; "
-               "a dash means it is not available.")
+               "Market cap is company size.")
     if skipped:
         with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
                                        "Why it was skipped": list(skipped.values())}), hide_index=True)
             st.caption("Skipped peers are not in any number on this page.")
+            # Leave out companies so new that too few days would remain to measure risk.
+            starts = {day: peer for peer, day in late_starts(skipped).items()
+                      if sum(used >= day for used in result["dates"]) > MIN_DAYS}
+            if starts:
+                oldest = min(starts)
+                st.button(f"Start the dates from {explain.long_date(date.fromisoformat(oldest))}", icon=":material/event_repeat:",
+                          on_click=set_dates, args=[oldest, dates[1]],
+                          help="The oldest of these companies starts here. All numbers then cover a shorter period.")
+                st.caption(f"This brings in {names[starts[oldest]]}, the oldest company in this list.")
     if result["fills"]:
         with st.expander("Short price gaps that were filled", icon=":material/edit_calendar:"):
             for symbol, days in result["fills"].items():
@@ -431,15 +442,20 @@ with risk_tab:
 
     st.header("2. Who swings the most?")
     ranked = stocks["annual_std"].sort_values()
+    middle = ranked.median()
     position = int((stocks["annual_std"] > me["annual_std"]).sum()) + 1
     st.markdown(f"**{company}** (blue) ranks **{position} of {len(ranked)}**, where 1 is the biggest swings. "
-                f"Its yearly swing is {explain.pct(me['annual_std'])}; the group's middle value is "
-                f"{explain.pct(stocks['annual_std'].median())}.")
+                f"Its yearly swing is {explain.pct(me['annual_std'])}; the group's middle value "
+                f"{'(dashed line) ' if has_peers else ''}is {explain.pct(middle)}.")
     figure = go.Figure(go.Bar(
         x=ranked * 100, y=ranked.index, orientation="h", text=[explain.pct(value) for value in ranked],
         marker=dict(color=[BLUE if symbol == company else GREY for symbol in ranked.index], cornerradius=4),
         textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:.1f}% a year<extra></extra>"))
     figure.update_xaxes(showgrid=False, showticklabels=False, range=[0, ranked.max() * 115])  # room for the labels
+    if has_peers:
+        figure.add_vline(x=middle * 100, line=dict(color=ORANGE, width=2, dash="dash"),
+                         annotation=dict(text=f"Middle value {explain.pct(middle)}", font_color=ORANGE, yanchor="bottom"),
+                         annotation_position="top")
     show(figure, 90 + 28 * len(ranked), f"{company} ranks {position} of {len(ranked)} by annualised standard deviation")
     st.caption("Annualised standard deviation: the size of normal swings over a year.")
 

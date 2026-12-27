@@ -6,6 +6,7 @@ from src.store import NIFTY
 MAX_FILL_DAYS = 3
 LONG_GAP_DAYS = 20  # about a month without prices: usually a suspension
 MAX_LATE_START = 0.10  # a peer may miss at most the first 10% of the dates
+LATE = "prices start only on "
 
 
 def last_long_gap(raw, company, start, end):
@@ -23,6 +24,11 @@ def last_long_gap(raw, company, start, end):
         return None
     before = long_gaps[-1]
     return tuple(str(traded.index[positions[i]].date()) for i in (before, before + 1))
+
+
+def late_starts(skipped):
+    """{peer: first date with a price} for the peers skipped only because they start too late."""
+    return {peer: why.removeprefix(LATE)[:10] for peer, why in skipped.items() if why.startswith(LATE)}
 
 
 def clean_prices(raw, company, peers, start, end):
@@ -49,7 +55,7 @@ def clean_prices(raw, company, peers, start, end):
         series = window[peer].ffill(limit=MAX_FILL_DAYS)
         first = series.first_valid_index()
         if window.index.get_loc(first) > MAX_LATE_START * len(window):
-            skipped[peer] = f"prices start only on {first.date()}, too late for this date range"
+            skipped[peer] = f"{LATE}{first.date()}, too late for this date range"
         elif series.loc[first:].isna().any():
             skipped[peer] = f"a gap of more than {MAX_FILL_DAYS} trading days in its prices"
         else:
