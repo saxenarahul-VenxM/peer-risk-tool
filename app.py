@@ -78,6 +78,10 @@ st.html("""<style>
     @media (prefers-reduced-motion: reduce) {.st-key-picture::after {animation: none}}
     .st-key-peers_switch label {flex-direction: row-reverse; gap: 0.5rem}
     .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
+    /* Online, Streamlit puts Fork and GitHub there too, and for the owner four buttons. */
+    .stApp:has([data-testid="stToolbarActionButton"]) .st-key-download {right: 9.5rem}
+    .stApp:has([data-testid="stToolbarActionButton"]:nth-of-type(3)) .st-key-download {right: 15rem}
+    @media (max-width: 640px) {.stApp:has([data-testid="stToolbarActionButton"]:nth-of-type(3)) .st-key-download p {font-size: 0}}
     [data-testid="stMultiSelect"] [data-tag] {background-color: #945708}
     [data-testid="stMultiSelect"] [data-tag][aria-label^="Nifty"] {background-color: #6e635a}
 </style>""".replace("PICTURE", PICTURE))
