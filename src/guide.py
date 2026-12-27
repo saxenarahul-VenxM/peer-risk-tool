@@ -1,8 +1,18 @@
 """The guide in the sidebar and in the PDF: what every number means, how to read it, and how it is calculated."""
 
-# One entry per part of the page, in the order of the page.
+# One entry per part of the page, in the order of the page. Each starts with an interpretation for a new reader.
+# "Usual" sizes: Nifty 500 companies with five years of prices up to December 2026.
 GUIDE = {
     "Price chart": """
+**Interpretation.** This answers: did the company do better than the market and than companies like it?
+
+- **Its line ends on top:** it earned more than the others in this period.
+- **All lines fall together:** the whole market was weak, so it is not only this company's problem.
+- **Only its line falls:** the reason is probably in the company itself.
+- **Change the period.** A stock can win over 1 year and lose over 5.
+
+*Example:* ₹100 in a stock at 130 became ₹130. If the Nifty 50 is at 110, the stock earned ₹20 more.
+
 **Lines from 100.** Every line starts at 100, so you compare growth, not prices. A line at 130 is up 30%.
 
 **Total return.** The gain or loss over the period shown.
@@ -12,6 +22,17 @@ GUIDE = {
 **Peers (average of …).** One line for all the chosen peers, with equal money in each.
 """,
     "The four main numbers": """
+**Interpretation.** Risk here means: how much can the price move, and how much could you have lost? These four numbers
+say how rough the ride was. They do not say whether the company is good or bad.
+
+- **Yearly swing:** 25% or less is calm for an Indian stock, about 35% is usual, above 45% is wild. The Nifty 50 is near 14%.
+- **Biggest fall:** ask yourself if you could have held on through it. About half of the Nifty 500 companies fell by more than 45%
+  at some point in the past five years.
+- **Distance from the peak:** a big distance is not "cheap", and 0% is not "expensive". It only says where the price is.
+- **Beta:** above 1.2 it exaggerates the market's moves, below 0.8 it softens them.
+
+*Example:* with a beta of 1.5, a day on which the Nifty falls 2% usually takes the stock down about 3%.
+
 **Yearly swing (standard deviation).** How bumpy the ride is. At 30%, a normal year ends within about 30 points above or
 below the average year. Higher means riskier.
 
@@ -27,6 +48,16 @@ the market.
 news. When this is low, beta says little about any one day.
 """,
     "Risk": """
+**Interpretation.** A number means little alone. Next to similar companies you see whether the risk comes from the
+industry or from this company.
+
+- **Its swings are far above the middle value:** the company is riskier than its industry.
+- **All of them swing a lot:** the industry itself is risky.
+- **A deep Biggest fall (dark red on the page):** that company once lost a large part of its value.
+- **More risk is only worth it for more return.** Compare the returns too.
+
+*Example:* a swing of 40% looks high. If the peers are at 42%, it is normal for that industry.
+
 **Market cap.** The company's size: the value of all its shares, in ₹ crore. Small companies usually swing more.
 
 **Beta, Biggest fall, From peak.** The same numbers as above, for each peer.
@@ -38,6 +69,16 @@ news. When this is low, beta says little about any one day.
 **Skipped.** Peers with too few prices in these dates. They are not in any number.
 """,
     "Correlation": """
+**Interpretation.** Correlation says whether two stocks go up and down on the same days. It matters because stocks that
+fall together do not protect each other.
+
+- **Above 0.6:** they are almost the same bet. Holding both adds little safety.
+- **0.35 to 0.6:** they often move together, but not always.
+- **Below 0.35:** they mostly go their own way. Holding both spreads the risk.
+- **It says nothing about profit.** Two stocks can move together while one earns far more.
+
+*Example:* two private banks often fall on the same news. A bank and a medicine maker do so less often.
+
 **Each square.** How two stocks move together. 1: always the same way. 0: no link. Below 0: opposite ways.
 
 **Average correlation.** One number for the whole group. Above 0.6, holding several of them protects you little,
@@ -49,6 +90,17 @@ because they fall together.
 group did well or badly.
 """,
     "Regression": """
+**Interpretation.** Regression splits the stock's moves into parts: what came with the market, what came with the
+industry, and what is the company's own.
+
+- **Slope (beta):** how strongly it follows the market. 1 is the same as the market.
+- **R² (share explained):** how much of the story the market tells. For one Indian stock 10% to 30% is usual, so a low
+  number is not a mistake.
+- **Alpha:** what is left after the market's part. Trust it only if its range does not include zero.
+- **R² rises clearly when the peers are added:** news about the industry moves this stock too.
+
+*Example:* an alpha of 8% with a range of -5% to 21% includes zero. The stock may only have been lucky.
+
 **Each dot.** One day: the Nifty's move across, the stock's move up. The line through the dots has beta as its slope.
 
 **Move for each 1% in the Nifty 50, or in the peers.** With both in, each number is the move that goes with that one
@@ -62,6 +114,16 @@ while the other stays still.
 also moves with its industry.
 """,
     "Portfolio": """
+**Interpretation.** This shows why people do not put all their money in one stock. On a day when one falls, another may
+rise, so the mix moves less than its parts.
+
+- **A large benefit:** the stocks move differently, and mixing them helps.
+- **A small benefit:** they move together, so it is almost like holding one stock.
+- **Try it:** give one stock most of the weight and watch the benefit shrink.
+- **Mixing cannot remove everything.** If the whole market falls, nearly all stocks fall.
+
+*Example:* separate risks of 2.0% and a mix of 1.4% mean that 30% of the daily swing went away.
+
 **Weight.** The share of your money in each stock.
 
 **Portfolio risk (daily).** The normal swing of the mix in one day.
@@ -72,6 +134,14 @@ also moves with its industry.
 Bigger is better.
 """,
     "Backtest": """
+**Interpretation.** A backtest asks: what if I had done this in the past? It is a lesson from history, not a promise.
+
+- **Look at the return and the fall together.** A higher return with a much deeper fall is hard to live through.
+- **Sharpe ratio:** the higher one paid better for the same amount of risk.
+- **The lines beat the Nifty 50 easily:** be careful. The peers were chosen today, when their success is already known.
+
+*Example:* a line at 1.8 lakh means that ₹1 lakh grew to ₹1.8 lakh, a total return of 80%.
+
 **The lines.** What ₹1 lakh would have become. *Rebalanced monthly* goes back to equal money in each stock every month.
 *Buy and hold* never trades.
 
@@ -83,6 +153,14 @@ Bigger is better.
 Around 1 is good. Use it to compare the lines with each other.
 """,
     "Crisis (off until you switch it on)": """
+**Interpretation.** In a crash people sell everything at once, so stocks that normally differ can fall together. This
+checks whether that happened here.
+
+- **Stress is clearly higher than calm:** the protection from mixing became weaker when it was needed.
+- **Both are about the same:** mixing helped about as well in the crash.
+
+*Example:* a rise from 0.30 to 0.65 means the stocks went from mostly separate to almost one bet.
+
 **Calm and Stress: average correlation.** The same group in a quiet period and in a crash. If the stress number is higher,
 the stocks fell together, and mixing them helped least when it was needed most.
 """,

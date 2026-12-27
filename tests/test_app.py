@@ -400,6 +400,17 @@ def test_guide_explains_every_number_and_the_notes_come_last(app):
     assert missing == []
 
 
+def test_every_part_of_the_guide_starts_with_an_interpretation(app, pdf_calls):
+    app.run()
+    app.button(key="open_pdf").click().run()
+    in_pdf = [content for kind, content in pdf_calls["blocks"][0] if kind == "text"]
+    in_sidebar = [box.markdown[0].value for box in app.sidebar.expander[1:-1]]
+    assert len(in_sidebar) == len(guide.GUIDE)
+    for meaning in in_sidebar:
+        assert meaning.strip().startswith("**Interpretation.**") and "\n- " in meaning  # what it tells you, then how to read it
+        assert meaning.strip() in [content.strip() for content in in_pdf]
+
+
 @pytest.fixture
 def pdf_calls(monkeypatch):
     """What the preview received: the blocks, the finished PDF, the pages shown and the download button's settings."""
