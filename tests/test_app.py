@@ -9,7 +9,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src import candles, demergers, precompute, store, universe
+from src import candles, demergers, guide, precompute, store, universe
 from src.store import NIFTY
 
 
@@ -47,7 +47,7 @@ def test_default_page_uses_stored_results(app, monkeypatch):
     assert not app.exception
     assert app.main.multiselect[1].value == ["KEI", "LATE"]
     assert app.header[0].value == "POLYCAB Limited" and app.session_state["period"] == "1Y"
-    assert len(app.header) == 11  # the company, price, risk, seven panels and the sidebar heading; the crisis panel is off
+    assert len(app.header) == 12  # the company, price, risk, seven panels and two sidebar headings; the crisis panel is off
     assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "KEI"] and "Status" not in table  # LATE is only in the skipped list
@@ -379,3 +379,17 @@ def test_what_opens_on_a_click_is_plain_text_without_a_box(app):
     assert "KEI:** Yahoo has no price for 8 May 2024" in gaps.markdown[0].value
     assert {box.proto.type for box in app.expander} == {gaps.proto.COMPACT}
     assert "Method and notes" not in [box.label for box in app.main.expander]
+
+
+def test_guide_explains_every_number_and_the_notes_come_last(app):
+    app.session_state["crisis_on"] = True
+    app.run()
+    assert [header.value for header in app.sidebar.header] == ["Choose what to compare", "Guide"]
+    boxes = [box.label for box in app.sidebar.expander]
+    assert boxes[1:] == [*guide.GUIDE, "Method and notes"]
+    explained = " ".join(guide.GUIDE.values()).replace("\n", " ")
+    shown = [metric.label.split(": ")[-1] for metric in app.metric]  # "Calm: average correlation"
+    shown += [name for name in app.dataframe[0].value if name not in ("Symbol", "Name")]
+    shown += ["Total return", *app.tabs[4].table[0].value, *app.tabs[2].table[0].value.index]
+    missing = [name for name in shown if name.split(" (₹")[0].replace("in the peers", "in the Nifty 50") not in explained]
+    assert missing == []

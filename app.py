@@ -9,6 +9,7 @@ import streamlit as st
 from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
 from src.clean import clean_prices, last_long_gap, late_starts
 from src.fallback_peers import industry_peers, suggest_peers, tidy_selection
+from src.guide import GUIDE
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
 from src.portfolio import portfolio_risk
@@ -32,10 +33,13 @@ DISCLAIMER = "For education only. Past risk does not predict future returns. Thi
 
 st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
-# Streamlit has no setting for these: grey notes at 12px instead of 14px, and headings that open on a click not faded.
+# Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
+# and the method notes at the bottom of the sidebar.
 st.html("""<style>
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
+    [data-testid="stSidebarUserContent"] > div > .stVerticalBlock {min-height: calc(100vh - 8rem)}
+    [data-testid="stLayoutWrapper"]:has(> .st-key-method) {margin-top: auto}
 </style>""")
 
 
@@ -677,21 +681,25 @@ if crisis_on:
                 with st.expander(f"{len(windows['skipped'])} not included here, and why", icon=":material/block:", type="compact"):
                     st.dataframe(pd.DataFrame(windows["skipped"].items(), columns=["Company", "Why"]), hide_index=True)
 
-# ---------- What the numbers mean, once, for anyone who wants it
+# ---------- In the sidebar: what each number means, and at the bottom how it is calculated
 
-with st.sidebar.expander("Method and notes", icon=":material/menu_book:", type="compact"):
-    st.markdown(f"""
+with st.sidebar:
+    st.header("Guide")
+    with st.container(gap="xsmall"):
+        for part, meaning in GUIDE.items():
+            with st.expander(part, type="compact"):
+                st.markdown(meaning)
+    with st.container(key="method"), st.expander("Method and notes", icon=":material/menu_book:", type="compact"):
+        st.markdown(f"""
 - **Yearly swing:** the standard deviation of daily returns, × √{TRADING_DAYS} trading days.
-- **Beta:** how far a stock tends to move when the Nifty 50 moves 1%. Above 1 means bigger moves than the market.
-  The share of its moves that the Nifty explains is the correlation squared (R²). When it is low, beta says little about one day.
-- **Regression:** the straight line that fits the daily moves best, using returns above the risk-free rate. Its slope is beta.
-  Alpha is the return that beta does not explain. The peers count as one line, the average of their returns each day.
-- **Correlation:** 1 means two stocks always move together, 0 means no link, below 0 means opposite. "Over time" looks back
-  one year from each day; when it rises, mixing stocks helps less.
-- **Portfolio:** the risk removed is the average of the separate risks minus the risk of the mix.
-- **Biggest fall (maximum drawdown):** the worst fall from a peak. The peak is the highest price in the chosen dates, not
-  of all time, and dividends count as part of the price.
-- **Sharpe ratio:** return above the risk-free rate for each unit of risk. Below zero means the risk-free rate did better.
+- **Beta:** the covariance of the stock with the Nifty 50, divided by the variance of the Nifty. R² is the correlation squared.
+- **Regression:** least squares on daily returns above the risk-free rate. The peers count as one line, the average of
+  their returns each day. The ranges allow for wilder days (White's standard errors).
+- **Biggest fall and distance from the peak:** the peak is the highest price in the chosen dates, not of all time, and
+  dividends count as part of the price.
+- **Portfolio risk:** √(wᵀΣw), where w is the weights and Σ the covariance matrix. The benefit is the weighted average of
+  the separate risks minus this.
+- **Sharpe ratio:** the average daily return above the risk-free rate, divided by the standard deviation, × √{TRADING_DAYS}.
 - **Peers line in the price chart:** the average daily return of the chosen peers. A company joins on the first day it has a price.
 - **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
 - **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
