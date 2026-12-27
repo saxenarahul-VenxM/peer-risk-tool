@@ -143,7 +143,7 @@ The full database is about 196 MB, and GitHub refuses files over 100 MB. So the 
 
 **The online copy updates itself.** `.github/workflows/daily-update.yml` runs on GitHub at about 4:47 pm and 8:17 pm IST, Monday to Friday, after NSE closes at 3:30 pm. It downloads the new closing prices from Yahoo and pushes them, and Streamlit then refreshes the app. GitHub can start a job late. The second run repeats the work in case Yahoo was late or refused the first one. On a holiday nothing changes. If too many prices are missing, the job fails, keeps the old data, and GitHub emails you. To run it by hand, open the repository's Actions tab, choose "Daily price update" and press "Run workflow".
 
-The files are text because Git stores only the changes in a text file, so each update adds little.
+The files are text because Git stores only the changes in a text file, so each update adds about 0.6 MB.
 
 The daily job updates prices, indices and candles only. The peer lists, Nifty 500 members and market caps stay as they were when the copy was made. To refresh those, get the latest files, make a new copy from an updated full database, and upload it:
 
