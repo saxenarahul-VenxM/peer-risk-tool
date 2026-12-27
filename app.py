@@ -1,5 +1,6 @@
 """Peer Risk Tool dashboard. It only reads the local database; it never fetches live data."""
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -9,11 +10,12 @@ import streamlit as st
 from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
 from src.clean import clean_prices, last_long_gap, late_starts
 from src.fallback_peers import industry_peers, suggest_peers, tidy_selection
-from src.guide import GUIDE
+from src.guide import GUIDE, METHOD
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
 from src.portfolio import portfolio_risk
 from src.precompute import MIN_DAYS, analyse, default_range
+from src.report import make_pdf
 from src.sector import sector_returns
 
 # These steps are readable on both the light and the dark page.
@@ -34,12 +36,13 @@ DISCLAIMER = "For education only. Past risk does not predict future returns. Thi
 st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
-# and the method notes at the bottom of the sidebar.
+# the method notes at the bottom of the sidebar, and the download button beside the menu.
 st.html("""<style>
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
     [data-testid="stSidebarUserContent"] > div > .stVerticalBlock {min-height: calc(100vh - 8rem)}
     [data-testid="stLayoutWrapper"]:has(> .st-key-method) {margin-top: auto}
+    .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
 </style>""")
 
 
@@ -168,11 +171,15 @@ def heatmap(matrix, names, alt, colour_bar=True):
     show(figure, 160 + 26 * max(len(names), 8), alt)
 
 
-def warn_about(moves):
-    for symbol, day, move in moves:
-        st.warning(f"{symbol} jumps {explain.pct(move, 0)} from one price to the next on {day}. If this is a data error "
-                   "at Yahoo or a demerger, it is not a real gain or loss, and it distorts the numbers here.",
-                   icon=":material/warning:")
+def big_move_texts(moves):
+    return [f"{symbol} jumps {explain.pct(move, 0)} from one price to the next on {day}. If this is a data error "
+            "at Yahoo or a demerger, it is not a real gain or loss, and it distorts the numbers here."
+            for symbol, day, move in moves]
+
+
+def warn_about(texts):
+    for text in texts:
+        st.warning(text, icon=":material/warning:")
 
 
 def remember(key, default):
@@ -303,7 +310,8 @@ facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # s
 
 st.title("Peer Risk Tool")
 st.header(names[company])
-for line in explain.about(load_about().get(company), facts["industry"], facts["market_cap_cr"], facts["listed_on"]):
+overview = explain.about(load_about().get(company), facts["industry"], facts["market_cap_cr"], facts["listed_on"])
+for line in overview:
     st.markdown(line)
 
 
@@ -447,28 +455,33 @@ note(f"Dates actually used: **{result['start']} to {result['end']}** ({result['d
      f"Data last updated {version}. Latest price: {last_price}.")
 
 nifty_curve = result["curves"]["nifty"]
-st.info(explain.headline(company, stocks) if has_peers else explain.headline_without_peers(
-    company, me, nifty_curve[-1] / nifty_curve[0] - 1, result["market_std"] * TRADING_DAYS ** 0.5, bool(peers)),
-    icon=":material/lightbulb:")
+headline = explain.headline(company, stocks) if has_peers else explain.headline_without_peers(
+    company, me, nifty_curve[-1] / nifty_curve[0] - 1, result["market_std"] * TRADING_DAYS ** 0.5, bool(peers))
+st.info(headline, icon=":material/lightbulb:")
+main_numbers = [
+    ("Yearly swing (standard deviation)", explain.pct(me["annual_std"]), "The size of normal swings over a year."),
+    ("Biggest fall (maximum drawdown)", explain.pct(me["biggest_fall"]),
+     "From a peak to the lowest price after it, in these dates."),
+    ("Distance from the peak", explain.pct(me["from_peak"]), "The latest price against the highest one in these dates."),
+    ("Beta to the Nifty 50", f"{me['beta']:.2f}",
+     f"Its usual move, in %, when the Nifty moves 1%. The Nifty explains about {explain.pct(me['r_squared'], 0)} "
+     "of its daily moves.")]
 row = cards(4)
-number(row, "Yearly swing (standard deviation)", explain.pct(me["annual_std"]), "The size of normal swings over a year.")
-number(row, "Biggest fall (maximum drawdown)", explain.pct(me["biggest_fall"]),
-       "From a peak to the lowest price after it, in these dates.")
-number(row, "Distance from the peak", explain.pct(me["from_peak"]),
-       "The latest price against the highest one in these dates.")
-number(row, "Beta to the Nifty 50", f"{me['beta']:.2f}",
-       f"Its usual move, in %, when the Nifty moves 1%. The Nifty explains about {explain.pct(me['r_squared'], 0)} "
-       "of its daily moves.")
+for main_number in main_numbers:
+    number(row, *main_number)
 back_button()
 
+warnings = big_move_texts(result["big_moves"])
 if result["suspended"]:
-    st.warning(f"{company} has no prices between {result['suspended'][0]} and {result['suspended'][1]}, probably because "
-               f"trading was suspended. Everything {'except the Crisis tab ' if crisis_on else 'below '}uses only the dates after that.",
-               icon=":material/warning:")
-for symbol, day in demergers.between(members, result["start"], result["end"]):
-    note(f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). Its price fell for "
-         "that reason, so that day's change is left out of the numbers and of the comparison chart.")
-warn_about(result["big_moves"])
+    warnings.insert(0, f"{company} has no prices between {result['suspended'][0]} and {result['suspended'][1]}, probably because "
+                       f"trading was suspended. Everything {'except the Crisis tab ' if crisis_on else 'below '}uses only the dates after that.")
+split_offs = [
+    f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). Its price fell for "
+    "that reason, so that day's change is left out of the numbers and of the comparison chart."
+    for symbol, day in demergers.between(members, result["start"], result["end"])]
+warn_about(warnings)
+for split_off_text in split_offs:
+    note(split_off_text)
 
 risk_tab, correlation_tab, regression_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
     ["Risk", "Correlation", "Regression", "Portfolio", "Backtest", *(["Crisis"] if crisis_on else [])])
@@ -498,8 +511,8 @@ with risk_tab:
             "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
             "Beta": stocks["beta"].get(item), "Biggest fall": stocks["biggest_fall"].get(item) * 100,
             "From peak": stocks["from_peak"].get(item) * 100})
-    table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
-    st.dataframe(table, hide_index=True, height="content", placeholder="–", column_config={
+    peer_table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
+    st.dataframe(peer_table, hide_index=True, height="content", placeholder="–", column_config={
         "Symbol": st.column_config.TextColumn(pinned=True, width=125),
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
         "Biggest fall": st.column_config.NumberColumn(format="%.1f%%", help="Worst fall from a peak in these dates."),
@@ -586,13 +599,15 @@ with regression_tab:
     excess = daily - risk_free / TRADING_DAYS
     factors = pd.DataFrame({"Nifty 50": excess[store.NIFTY]})
     alone, alone_share = regression(excess[company], factors)
-    st.markdown(explain.alpha(company, alone))
+    regression_texts = [explain.alpha(company, alone)]
     fits = {"Nifty 50 only": (alone, alone_share)}
     if has_peers:
         factors["peers"] = sector_returns(excess[members[1:]])
         both, both_share = regression(excess[company], factors)
-        st.markdown(explain.peers_add(alone_share, both_share, both.loc["peers", "estimate"]))
+        regression_texts.append(explain.peers_add(alone_share, both_share, both.loc["peers", "estimate"]))
         fits["Nifty 50 and peers"] = (both, both_share)
+    for text in regression_texts:
+        st.markdown(text)
     scatter_with_line(daily[store.NIFTY], daily[company], alone.loc["Nifty 50", "estimate"], company)
 
     def with_range(fit, item, show_value):
@@ -601,13 +616,16 @@ with regression_tab:
         value, low, high = (show_value(each) for each in fit.loc[item, ["estimate", "low", "high"]])
         return f"{value} ({low} to {high})"
 
-    st.table(pd.DataFrame({name: {
+    regression_table = pd.DataFrame({name: {
         **{f"Move for each 1% in the {factor}": with_range(fit, factor, "{:.2f}".format) for factor in factors},
         "Alpha, a year": with_range(fit, "alpha", explain.pct),
-        "Share of moves explained (R²)": explain.pct(share, 0)} for name, (fit, share) in fits.items()}))
+        "Share of moves explained (R²)": explain.pct(share, 0)} for name, (fit, share) in fits.items()})
+    st.table(regression_table)
     note("In brackets: the range that probably holds the true number (95%). This describes the past; it is not a forecast.")
 
 # ---------- 6. Portfolio
+
+risk = None  # stays empty without peers, or when all weights are zero
 
 with portfolio_tab:
     if has_peers:
@@ -649,10 +667,11 @@ with backtest_tab:
     note("Value of ₹1 lakh (₹100,000) invested on the first day.")
     days = pd.to_datetime(result["dates"])
     table = pd.DataFrame({name: backtest.summarise(pd.Series(values, days), risk_free) for name, values in curves.items()}).T
-    st.table(pd.DataFrame({"Total return": table["total_return"].map(explain.pct),
+    backtest_table = pd.DataFrame({"Total return": table["total_return"].map(explain.pct),
                            "Annualised return": table["annual_return"].map(explain.pct),
                            "Maximum drawdown": table["max_drawdown"].map(explain.pct),
-                           "Sharpe ratio": table["sharpe"].map("{:.2f}".format)}))
+                           "Sharpe ratio": table["sharpe"].map("{:.2f}".format)})
+    st.table(backtest_table)
     if (days[-1] - days[0]).days < 365:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")
@@ -667,7 +686,7 @@ if crisis_on:
         if "error" in windows:
             st.info(windows["error"], icon=":material/info:")
         else:
-            warn_about(windows["big_moves"])
+            warn_about(big_move_texts(windows["big_moves"]))
             st.markdown(explain.calm_to_stress(windows["calm"]["average"], windows["stress"]["average"]))
             pair = st.grid(2, min_column_width=320, gap="medium")
             for name, title in [("calm", "Calm"), ("stress", "Stress")]:
@@ -690,19 +709,100 @@ with st.sidebar:
             with st.expander(part, type="compact"):
                 st.markdown(meaning)
     with st.container(key="method"), st.expander("Method and notes", icon=":material/menu_book:", type="compact"):
-        st.markdown(f"""
-- **Yearly swing:** the standard deviation of daily returns, × √{TRADING_DAYS} trading days.
-- **Beta:** the covariance of the stock with the Nifty 50, divided by the variance of the Nifty. R² is the correlation squared.
-- **Regression:** least squares on daily returns above the risk-free rate. The peers count as one line, the average of
-  their returns each day. The ranges allow for wilder days (White's standard errors).
-- **Biggest fall and distance from the peak:** the peak is the highest price in the chosen dates, not of all time, and
-  dividends count as part of the price.
-- **Portfolio risk:** √(wᵀΣw), where w is the weights and Σ the covariance matrix. The benefit is the weighted average of
-  the separate risks minus this.
-- **Sharpe ratio:** the average daily return above the risk-free rate, divided by the standard deviation, × √{TRADING_DAYS}.
-- **Peers line in the price chart:** the average daily return of the chosen peers. A company joins on the first day it has a price.
-- **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
-- **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
-  corrected for splits only. Saved prices for comparisons begin in 2019.
-""")
+        st.markdown(METHOD)
 note(DISCLAIMER)
+
+# ---------- The same research as a PDF. It is only drawn when the button is pressed.
+
+
+def growth(symbol):
+    return [100, *(100 * (1 + daily[symbol]).cumprod())]
+
+
+def named(table, first):
+    """The PDF has no index column, so make it an ordinary one."""
+    return table.rename_axis(first).reset_index()
+
+
+def research():
+    """The page as a list of blocks for src/report.py, ending with the guide."""
+    blocks = [
+        ("title", f"{names[company]} ({company})"),
+        *(("text", line) for line in overview),
+        ("note", f"Daily prices from {result['start']} to {result['end']} ({result['days']:,} daily returns). "
+                 f"Risk-free rate: {explain.pct(risk_free, 2)} a year. Data last updated {version}."),
+        ("heading", "Risk next to the peers"), ("text", headline),
+        ("table", pd.DataFrame(main_numbers, columns=["Number", "Value", "What it is"])),
+        *(("note", text) for text in [*warnings, *split_offs])]
+    lines = {company: (growth(company), BLUE), "Nifty 50": (growth(store.NIFTY), GREY)}
+    if has_peers:
+        lines["Peers (equal weight)"] = (result["sector"]["index"], ORANGE)
+    blocks += [("subheading", "Growth from 100"), ("lines", (result["dates"], lines)),
+               ("note", "Every line starts at 100. Dividends are counted for the companies, not for the Nifty.")]
+
+    shown = peer_table.assign(**{
+        "Market cap (₹ crore)": [f"{size:,.0f}" if size > 0 else "–" for size in peer_table["Market cap (₹ crore)"]],
+        "Beta": peer_table["Beta"].map("{:.2f}".format),
+        "Biggest fall": peer_table["Biggest fall"].map("{:.1f}%".format),
+        "From peak": peer_table["From peak"].map("{:.1f}%".format)})
+    blocks += [("heading", "1. The peers"), ("table", shown)]
+    if skipped:
+        blocks += [("subheading", "Skipped, and not in any number"), ("table", pd.DataFrame(
+            {"Company": [names.get(item, item) for item in skipped], "Why": list(skipped.values())}))]
+
+    if has_peers:
+        blocks += [
+            ("heading", "2. Who swings the most?"),
+            ("text", f"**{company}** ranks **{position} of {len(ranked)}**, where 1 is the biggest swings."),
+            ("bars", (ranked, [BLUE if symbol == company else GREY for symbol in ranked.index], middle)),
+            ("heading", "3. Do they move together?"), ("text", explain.sector_effect(average)),
+            ("heatmap", (result["correlation"], members, CORRELATION_COLOURS))]
+        if rolling["values"]:
+            blocks += [("subheading", "Average correlation over time"),
+                       ("lines", (rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], BLUE)}))]
+        blocks += [("heading", "4. The peers as one sector line"),
+                   ("text", explain.sector_vs_market(sector["beta"], sector["correlation"])),
+                   ("note", "The line itself is in the first chart, \"Growth from 100\".")]
+
+    blocks += [("heading", "5. The market or the industry?"), *(("text", text) for text in regression_texts),
+               ("dots", (daily[store.NIFTY], daily[company], alone.loc["Nifty 50", "estimate"], company, BLUE, ORANGE)),
+               ("table", named(regression_table, "")),
+               ("note", "In brackets: the range that probably holds the true number (95%).")]
+
+    if risk:
+        share = values / values.sum()
+        blocks += [
+            ("heading", "6. What if you held them all?"), ("text", explain.diversification(risk)),
+            ("table", pd.DataFrame({"Company": members, "Weight": [explain.pct(each) for each in share]})),
+            ("table", pd.DataFrame({
+                "Risk in a day": ["Portfolio risk (daily)", "Average of separate risks", "Diversification benefit"],
+                "Value": [explain.pct(risk[key], 2) for key in ("portfolio_std", "average_std", "benefit")]}))]
+
+    blocks += [("heading", "7. What would have happened?"), ("lines", (result["dates"], lakh, " lakh")),
+               ("note", "Value of ₹1 lakh (₹100,000) invested on the first day. Costs and taxes are ignored."),
+               ("table", named(backtest_table, "Strategy"))]
+    if has_peers:
+        blocks += [("note", "Today's peers were chosen with hindsight, which flatters the two peer lines.")]
+
+    if crisis_on:
+        blocks += [("heading", "8. Does it hold in a crisis?")]
+        if "error" in windows:
+            blocks += [("text", windows["error"])]
+        else:
+            blocks += [("text", explain.calm_to_stress(windows["calm"]["average"], windows["stress"]["average"])),
+                       *(("note", text) for text in big_move_texts(windows["big_moves"]))]
+            for name in ("calm", "stress"):
+                window = windows[name]
+                blocks += [("subheading", f"{name.title()}, {window['start']} to {window['end']}: average correlation {window['average']:.2f}"),
+                           ("heatmap", (window["matrix"], windows["members"], CORRELATION_COLOURS))]
+
+    blocks += [("new_page", None), ("heading", "Guide: what each number means")]
+    for part, meaning in GUIDE.items():
+        blocks += [("subheading", part), ("text", meaning)]
+    return [*blocks, ("heading", "Method and notes"), ("text", METHOD)]
+
+
+with st.container(key="download"):  # beside the three dots; Streamlit does not allow own items inside that menu
+    st.download_button("Download PDF", partial(make_pdf, research(), f"Peer Risk Tool. {DISCLAIMER}"),
+                       file_name=f"{company}-risk-{result['end']}.pdf", mime="application/pdf",
+                       icon=":material/download:", on_click="ignore")

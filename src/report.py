@@ -1,0 +1,200 @@
+"""Turn the results page into a PDF.
+
+The page hands over a list of blocks, in order: [(kind, content), ...]. Each kind has a draw_ method below.
+"""
+import io
+import re
+from pathlib import Path
+
+import matplotlib
+import pandas as pd
+from fpdf import FPDF
+from fpdf.enums import TableCellFillMode
+from matplotlib.figure import Figure
+
+FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"  # these fonts have ₹, √ and Σ; the PDF built-in ones do not
+INK, MUTED, LINE = (15, 23, 42), (100, 110, 125), (216, 222, 232)
+WIDTH = 180  # mm between the margins of an A4 page
+
+
+class Report(FPDF):
+    def __init__(self, footer):
+        super().__init__()
+        self.footer_text = footer
+        for style, name in [("", "DejaVuSans"), ("B", "DejaVuSans-Bold"), ("I", "DejaVuSans-Oblique")]:
+            self.add_font("body", style, FONTS / f"{name}.ttf")
+        self.set_margins(15, 15)
+        self.set_auto_page_break(True, 18)
+        self.add_page()
+
+    def footer(self):
+        self.set_y(-12)
+        self.write_line(f"{self.footer_text}  Page {self.page_no()} of {{nb}}", 6.5, colour=MUTED)
+
+    def write_line(self, text, size, style="", colour=INK, gap=0.0, markdown=False):
+        self.set_font("body", style, size)
+        self.set_text_color(*colour)
+        self.multi_cell(WIDTH, size * 0.53, text, markdown=markdown, align="L", new_x="LMARGIN", new_y="NEXT")
+        self.ln(gap)
+
+    # ---------- One method for each kind of block
+
+    def draw_title(self, text):
+        self.write_line(text, 19, "B", gap=2)
+
+    def draw_heading(self, text):
+        self.ln(3)
+        self.write_line(text, 13, "B", gap=1.5)
+
+    def draw_subheading(self, text):
+        self.write_line(text, 10.5, "B", gap=1)
+
+    def draw_text(self, markdown):
+        for paragraph in paragraphs(markdown):
+            self.write_line(paragraph, 9, gap=1.8, markdown=True)
+
+    def draw_note(self, text):
+        self.write_line(f"* {text}", 7.5, colour=MUTED, gap=1.5)
+
+    def draw_new_page(self, _):
+        self.add_page()
+
+    def draw_table(self, frame):
+        """A table. Columns of numbers go to the right, texts to the left."""
+        self.set_font("body", "", 8)
+        self.set_text_color(*INK)
+        self.set_draw_color(*LINE)
+        rows = [[str(value) for value in row] for row in frame.itertuples(index=False)]
+        columns = [[str(name), *(row[place] for row in rows)] for place, name in enumerate(frame.columns)]
+        widths = [min(max(len(value) for value in column), 60) + 4 for column in columns]
+        numbers = [all(re.match(r"[-–\d]", value) for value in column[1:]) for column in columns]
+        with self.table(width=WIDTH, col_widths=widths, line_height=5, padding=1, markdown=False, borders_layout="HORIZONTAL_LINES",
+                        cell_fill_mode=TableCellFillMode.NONE,
+                        text_align=["RIGHT" if is_number else "LEFT" for is_number in numbers]) as table:
+            for values in [[column[0] for column in columns], *rows]:
+                table.row(values)
+        self.ln(3)
+
+    def chart(self, figure):
+        """A drawn figure, as wide as the page."""
+        picture = io.BytesIO()
+        figure.savefig(picture, format="png", dpi=170)
+        wide, high = figure.get_size_inches()
+        self.image(picture, w=WIDTH, h=WIDTH * high / wide)
+        self.ln(2)
+
+    def draw_lines(self, content):
+        self.chart(line_figure(*content))
+
+    def draw_bars(self, content):
+        self.chart(bar_figure(*content))
+
+    def draw_heatmap(self, content):
+        self.chart(heat_figure(*content))
+
+    def draw_dots(self, content):
+        self.chart(dot_figure(*content))
+
+
+HEADINGS = ("heading", "subheading")
+
+
+def room_for(kind, content):
+    """Roughly how many mm of the page a block takes."""
+    if kind == "text":
+        return sum(5 * (len(paragraph) // 100 + 1) + 2 for paragraph in paragraphs(content))
+    return {"lines": lambda: 70, "dots": lambda: 80, "bars": lambda: 22 + 7 * len(content[0]),
+            "heatmap": lambda: 34 + 7.5 * max(len(content[1]), 4), "table": lambda: 8 * (len(content) + 1)}.get(kind, lambda: 12)()
+
+
+def room_together(blocks):
+    """The room for a heading with its text and its first chart or table, which should share a page."""
+    room = 0
+    for place, (kind, content) in enumerate(blocks):
+        if place and kind in HEADINGS and blocks[place - 1][0] not in HEADINGS:
+            break
+        room += room_for(kind, content)
+        if kind not in (*HEADINGS, "text", "note"):
+            break
+    return room
+
+
+def make_pdf(blocks, footer):
+    pdf = Report(footer)
+    for place, (kind, content) in enumerate(blocks):
+        if kind in (*HEADINGS, "table"):
+            room = room_together(blocks[place:])
+            if room < 250 and pdf.get_y() + room > 279:  # 279 mm: where the footer's margin begins
+                pdf.add_page()
+        getattr(pdf, f"draw_{kind}")(content)
+    return bytes(pdf.output())
+
+
+def paragraphs(markdown):
+    """Split the page's text at empty lines and bullets, and mark *italic* the way the PDF library wants it."""
+    parts = re.split(r"\n\s*\n|\n(?=- )", markdown.strip())
+    parts = [re.sub(r"\s+", " ", part).strip() for part in parts]
+    parts = [re.sub(r"(?<!\*)\*([^* ][^*]*)\*(?!\*)", r"__\1__", part) for part in parts]
+    return ["• " + part[2:] if part.startswith("- ") else part for part in parts]
+
+
+# ---------- Charts
+
+def empty_figure(height):
+    figure = Figure(figsize=(8, height), layout="constrained")
+    axes = figure.add_subplot()
+    axes.spines[["top", "right", "left"]].set_visible(False)
+    axes.spines["bottom"].set_color("#d8dee8")
+    axes.tick_params(length=0, labelsize=8, labelcolor="#475569")
+    axes.set_axisbelow(True)
+    return figure, axes
+
+
+def line_figure(dates, lines, unit=""):
+    """lines: {name: (values, colour)}"""
+    figure, axes = empty_figure(3)
+    for (name, (values, colour)), dash in zip(lines.items(), ["-", "--", ":", "-."]):
+        axes.plot(pd.to_datetime(dates), values, dash, color=colour, linewidth=1.4, label=name)
+    axes.grid(axis="y", color="#e5e9f0", linewidth=0.7)
+    axes.yaxis.set_major_formatter(lambda value, _: f"{value:,.10g}{unit}")
+    figure.legend(loc="outside upper left", ncols=2, frameon=False, fontsize=8)
+    return figure
+
+
+def bar_figure(values, colours, middle):
+    """Yearly swings, one bar for each company, and a line at the middle value of the peers."""
+    figure, axes = empty_figure(0.9 + 0.3 * len(values))
+    bars = axes.barh(values.index, values * 100, color=colours, height=0.7)
+    axes.bar_label(bars, [f"{value * 100:.1f}%" for value in values], padding=3, fontsize=8)
+    axes.axvline(middle * 100, color="#e76624", linestyle="--", linewidth=1.4)
+    axes.set_title(f"Dashed line: middle value of the peers, {middle * 100:.1f}%", fontsize=8, color="#475569", loc="left")
+    axes.set_xticks([])
+    axes.margins(x=0.1)
+    return figure
+
+
+def heat_figure(matrix, names, colours):
+    """colours: [[position from 0 to 1, colour], ...], for correlations from -1 to 1."""
+    figure, axes = empty_figure(1.4 + 0.33 * max(len(names), 4))
+    scale = matplotlib.colors.LinearSegmentedColormap.from_list("correlation", colours)
+    axes.imshow(matrix, cmap=scale, vmin=-1, vmax=1, aspect="auto")
+    axes.set_xticks(range(len(names)), names, rotation=45, ha="right")
+    axes.set_yticks(range(len(names)), names)
+    if len(names) <= 11:
+        for y, row in enumerate(matrix):
+            for x, value in enumerate(row):
+                axes.text(x, y, f"{value:.2f}", ha="center", va="center", fontsize=8, color="white" if value > 0.6 else "black")
+    return figure
+
+
+def dot_figure(market, stock, slope, company, dot_colour, line_colour):
+    figure, axes = empty_figure(3.4)
+    axes.scatter(market * 100, stock * 100, s=9, color=dot_colour, alpha=0.35, linewidths=0, label="One day")
+    ends = pd.Series([market.min(), market.max()])
+    axes.plot(ends * 100, (stock.mean() + slope * (ends - market.mean())) * 100, color=line_colour, linewidth=2,
+              label=f"Regression line: slope {slope:.2f} (beta)")
+    axes.grid(color="#e5e9f0", linewidth=0.7)
+    axes.set_xlabel("Nifty 50, move in a day (%)", fontsize=8)
+    axes.set_ylabel(f"{company}, move in a day (%)", fontsize=8)
+    figure.legend(loc="outside upper left", ncols=2, frameon=False, fontsize=8)
+    return figure

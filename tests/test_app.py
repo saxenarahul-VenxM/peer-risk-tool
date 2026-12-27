@@ -393,3 +393,31 @@ def test_guide_explains_every_number_and_the_notes_come_last(app):
     shown += ["Total return", *app.tabs[4].table[0].value, *app.tabs[2].table[0].value.index]
     missing = [name for name in shown if name.split(" (₹")[0].replace("in the peers", "in the Nifty 50") not in explained]
     assert missing == []
+
+
+def test_download_has_the_whole_page_and_ends_with_the_guide(app, monkeypatch):
+    offered = []
+    monkeypatch.setattr(st, "download_button", lambda label, data, **options: offered.append((label, data, options)))
+    app.session_state["crisis_on"] = True
+    app.run()
+    label, data, options = offered[-1]
+    assert not app.exception and label == "Download PDF" and options["file_name"] == "POLYCAB-risk-2026-12-24.pdf"
+    blocks = data.args[0]
+    headings = [content for kind, content in blocks if kind == "heading"]
+    numbered = [header.value for header in app.main.header if re.match(r"\d\. ", header.value)]
+    assert [heading for heading in headings if re.match(r"\d\. ", heading)] == numbered and len(numbered) == 8
+    assert headings[-2:] == ["Guide: what each number means", "Method and notes"]
+    main = next(content for kind, content in blocks if kind == "table")
+    assert main["Value"].tolist() == [metric.value for metric in app.metric[:4]]  # the same numbers as on the page
+    pdf = data()
+    assert pdf.startswith(b"%PDF") and pdf.count(b"/Type /Page\n") >= 6
+    app.main.multiselect[1].set_value([]).run()  # without peers it still works
+    assert not app.exception and offered[-1][1]().startswith(b"%PDF")
+
+
+def test_download_with_all_weights_at_zero(app, monkeypatch):
+    offered = []
+    monkeypatch.setattr(st, "download_button", lambda label, data, **options: offered.append(data))
+    monkeypatch.setattr(st, "data_editor", lambda data, **_: data.assign(Weight=0.0))
+    app.run()
+    assert not app.exception and offered[-1]().startswith(b"%PDF")

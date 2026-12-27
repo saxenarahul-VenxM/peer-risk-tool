@@ -1,8 +1,6 @@
-"""The guide in the sidebar: what every number on the results page means and how to read it.
+"""The guide in the sidebar and in the PDF: what every number means, how to read it, and how it is calculated."""
 
-One entry per part of the page, in the order of the page. How the numbers are calculated is in "Method and notes".
-"""
-
+# One entry per part of the page, in the order of the page.
 GUIDE = {
     "Price chart": """
 **Lines from 100.** Every line starts at 100, so you compare growth, not prices. A line at 130 is up 30%.
@@ -89,3 +87,20 @@ Around 1 is good. Use it to compare the lines with each other.
 the stocks fell together, and mixing them helped least when it was needed most.
 """,
 }
+
+# "Method and notes": how the numbers are calculated, and their limits.
+METHOD = """
+- **Yearly swing:** the standard deviation of daily returns, × √252 trading days.
+- **Beta:** the covariance of the stock with the Nifty 50, divided by the variance of the Nifty. R² is the correlation squared.
+- **Regression:** least squares on daily returns above the risk-free rate. The peers count as one line, the average of
+  their returns each day. The ranges allow for wilder days (White's standard errors).
+- **Biggest fall and distance from the peak:** the peak is the highest price in the chosen dates, not of all time, and
+  dividends count as part of the price.
+- **Portfolio risk:** √(wᵀΣw), where w is the weights and Σ the covariance matrix. The benefit is the weighted average of
+  the separate risks minus this.
+- **Sharpe ratio:** the average daily return above the risk-free rate, divided by the standard deviation, × √252.
+- **Peers line in the price chart:** the average daily return of the chosen peers. A company joins on the first day it has a price.
+- **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
+- **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
+  corrected for splits only. Saved prices for comparisons begin in 2019.
+"""
