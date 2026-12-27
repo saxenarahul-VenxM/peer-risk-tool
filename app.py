@@ -190,7 +190,7 @@ def choose_company():
     chosen = st.multiselect(
         "Peers", [s for s in symbols if s != company], format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", [s for s in suggested if s in names]),
-        filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
+        wrap=True, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
         help="Suggested peers are already filled in. Type to search and click to add; press × to remove.")
     return company, tidy_selection(company, chosen)
 
@@ -212,26 +212,24 @@ def choose_crisis():
     return stress, calm, risk_free
 
 
+def choose_inputs():
+    company, peers = choose_company()
+    dates = choose_dates()
+    with st.expander("Crisis windows and risk-free rate", icon=":material/tune:"):
+        return company, peers, dates, *choose_crisis()
+
+
 # ---------- Page 1: the landing page
 
 if not st.session_state.get("opened"):
-    _, page, _ = st.columns([1, 6, 1])
-    with page:
-        st.title("Peer Risk Tool")
-        st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
-                    "Choose a company to see its price since listing, its risk, and how it compares.")
-        with st.container(border=True):
-            left, right = st.columns(2, gap="large")
-            with left:
-                st.subheader("What to compare")
-                company, _ = choose_company()
-                choose_dates()
-            with right:
-                st.subheader("Crisis windows and risk-free rate")
-                choose_crisis()
-            st.button(f"Analyse {company}", type="primary", icon=":material/monitoring:", width="stretch",
-                      on_click=open_page, args=[True])
-        st.caption(f"Latest price: {last_price}. {DISCLAIMER}")
+    st.title("Peer Risk Tool")
+    st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
+                "Choose a company to see its price since listing, its risk, and how it compares.")
+    with st.container(border=True):
+        company, *_ = choose_inputs()
+        st.button(f"Analyse {company}", type="primary", icon=":material/monitoring:", width="stretch",
+                  on_click=open_page, args=[True])
+    st.caption(f"Latest price: {last_price}. {DISCLAIMER}")
     st.stop()
 
 # ---------- Page 2: the results
@@ -239,10 +237,7 @@ if not st.session_state.get("opened"):
 with st.sidebar:
     st.button("Start page", icon=":material/arrow_back:", on_click=open_page, args=[False])
     st.header("Choose what to compare")
-    company, peers = choose_company()
-    dates = choose_dates()
-    with st.expander("Crisis windows and risk-free rate", icon=":material/tune:"):
-        stress, calm, risk_free = choose_crisis()
+    company, peers, dates, stress, calm, risk_free = choose_inputs()
 saved_peers = load_saved_peers(company, version)
 suggested, source = suggest_peers(company, saved_peers, universe)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
