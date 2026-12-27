@@ -1,4 +1,5 @@
 """Run the real dashboard page against a small made-up database."""
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
@@ -70,7 +71,7 @@ def test_peers_can_be_removed_and_added(app):
     assert not app.exception
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
-    assert table["Source"].tolist() == ["the company", "added by you"]
+    assert table.columns[:2].tolist() == ["Symbol", "Name"] and "Source" not in table
     app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception and "No peers chosen" in text(app)
 
@@ -193,5 +194,14 @@ def test_a_company_without_candles_still_has_a_line(app):
 def test_results_are_the_same_with_real_processes(app, monkeypatch):
     before = store.load_group("POLYCAB")
     monkeypatch.setattr(precompute, "ProcessPoolExecutor", lambda: ProcessPoolExecutor(2))
+    # A page test leaves app.py as the main program, and new processes would try to run it.
+    monkeypatch.setitem(sys.modules, "__main__", pytest)
     precompute.precompute_all()
     assert before and store.load_group("POLYCAB") == before
+
+
+def test_peers_that_are_not_on_nse_are_not_mentioned(app):
+    with store.connect() as db:
+        db.execute("INSERT INTO skipped_peers VALUES ('POLYCAB', 'Bombay Only Ltd', 'not on NSE''s main equity list')")
+    app.run()
+    assert not app.exception and app.dataframe[1].value["Company"].tolist() == ["LATE Limited"]

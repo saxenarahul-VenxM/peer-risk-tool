@@ -81,7 +81,7 @@ Everything is stored in one SQLite file, `data/peer_risk.db`. **The dashboard on
 
 ### Where the peers come from
 
-- **StockScans:** the 20 companies nearest in size within the same StockScans industry. Peers that are not on NSE's main list (BSE-only or small-company listings) are shown as skipped, because this tool has no prices for them.
+- **StockScans:** the 20 companies nearest in size within the same StockScans industry. Peers that are not on NSE's main list (BSE-only or small-company listings) are left out, because this tool has no prices for them.
 - **Industry-based:** used only when StockScans gives no NSE-listed peer. These are the ten companies closest in size within the same Yahoo industry, and the dashboard labels them.
 - **Added by you:** anything you pick yourself.
 

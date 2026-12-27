@@ -8,7 +8,7 @@ import streamlit as st
 
 from src import backtest, candles, compare, explain, hosted, regimes, store
 from src.clean import last_long_gap
-from src.fallback_peers import ADDED, suggest_peers, tidy_selection
+from src.fallback_peers import suggest_peers, tidy_selection
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation
 from src.portfolio import portfolio_risk
@@ -48,11 +48,6 @@ def load_companies(version):
 @st.cache_data
 def load_saved_peers(company, version):
     return store.read_table("SELECT * FROM peers WHERE company = ? ORDER BY rank", [company])
-
-
-@st.cache_data
-def load_skipped(company, version):
-    return store.read_table("SELECT peer, reason FROM skipped_peers WHERE company = ?", [company])
 
 
 @st.cache_data(max_entries=200)
@@ -394,10 +389,7 @@ def need_a_peer():
 
 with risk_tab:
     st.header("1. The peers")
-    skipped = dict(result["skipped"])
-    unlisted = load_skipped(company, version)  # StockScans peers without an NSE listing
-    unlisted = unlisted[unlisted["reason"].str.startswith("not on NSE")]
-    skipped.update(dict(zip(unlisted["peer"], unlisted["reason"])))
+    skipped = result["skipped"]
     by_symbol = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")
     yahoo_cap = universe.set_index("symbol")["market_cap_cr"]
 
@@ -411,16 +403,14 @@ with risk_tab:
     for item in [company, *peers]:
         details = by_symbol.loc[item] if item in by_symbol.index else None
         rows.append({
-            "Symbol": item, "Status": "Skipped" if item in skipped else "Used",
+            "Symbol": item, "Name": names[item], "Status": "Skipped" if item in skipped else "Used",
             "Annualised std dev": stocks["annual_std"].get(item, float("nan")) * 100,
             "Beta": stocks["beta"].get(item),
             "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
-            "Debt to equity": details["debt_to_equity"] if details is not None else None,
-            "Source": "the company" if item == company else source if item in suggested else ADDED,
-            "Name": names[item]})
+            "Debt to equity": details["debt_to_equity"] if details is not None else None})
     table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
     st.dataframe(table, hide_index=True, height="content", placeholder="–", column_config={
-        "Symbol": st.column_config.TextColumn(pinned=True),
+        "Symbol": st.column_config.TextColumn(pinned=True, width=125),
         "Annualised std dev": st.column_config.NumberColumn("Std dev (yearly)", format="%.1f%%",
                                                             help="Size of normal swings over a year."),
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
@@ -429,8 +419,8 @@ with risk_tab:
         "Debt to equity": st.column_config.NumberColumn(format="%.2f",
                                                         help="Borrowed money for each rupee of owners' money.")})
     st.caption("A higher standard deviation means bigger swings. A beta above 1 means bigger moves than the market. "
-               "Market cap is company size. Debt to equity is borrowed money per rupee of owners' money "
-               "(StockScans peers only).")
+               "Market cap is company size. Debt to equity is borrowed money per rupee of owners' money; "
+               "a dash means it is not available.")
     if skipped:
         with st.expander(f"{len(skipped)} skipped, and why", icon=":material/block:"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],

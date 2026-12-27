@@ -7,7 +7,6 @@ from src import store
 
 STOCKSCANS = "StockScans"
 INDUSTRY_BASED = "industry-based"
-ADDED = "added by you"
 
 
 def refresh_industry_tags(path=None):
