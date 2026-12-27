@@ -317,13 +317,9 @@ def compare_chart(others, own, start):
     table = compare.comparison_table(lines, company)
     st.markdown(explain.comparison(table, company))
     st.table(pd.DataFrame({
-        "Total return": table["total_return"].map(explain.pct), "Yearly swing": table["annual_std"].map(explain.pct),
-        f"Beta of {company} to it": table["beta"].map("{:.2f}".format),
+        "Total return": table["total_return"].map(explain.pct),
         f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}))
-    st.caption(f"All lines start at 100 on {explain.long_date(lines.index[0])}, the first day in this period on which "
-               "all of them have a price. Saved prices for comparisons begin in 2019. Stocks include dividends and "
-               "indices do not, which favours the stocks slightly. "
-               "Beta: how far the company tends to move when that line moves 1%.")
+    st.caption(f"All lines start at 100 on {explain.long_date(lines.index[0])}.")
 
 
 st.header("Price")
@@ -366,8 +362,8 @@ else:
         price_chart(candles.weekly(history) if weekly else history, kind)
         if period == "1D" and len(history) == 2:
             one_day_caption(history["Close"])
-        st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has, corrected for splits but not for "
-                   f"dividends.{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
+        st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has."
+                   f"{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
                    f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}"
                    f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
 
@@ -413,13 +409,10 @@ st.caption(f"Dates actually used: **{result['start']} to {result['end']}** ({res
 
 if has_peers:
     st.info(explain.headline(company, stocks["annual_std"], average), icon=":material/lightbulb:")
-row = cards(4)
-number(row, "Annualised standard deviation", explain.pct(me["annual_std"]),
-       f"The daily swing scaled to a year (× √{TRADING_DAYS}).")
+row = cards(2)
+number(row, "Yearly swing (standard deviation)", explain.pct(me["annual_std"]), "The size of normal swings over a year.")
 number(row, "Beta to the Nifty 50", f"{me['beta']:.2f}",
        f"When the Nifty moves 1%, {company} has tended to move about {me['beta']:.2f}%.")
-number(row, "Daily standard deviation", explain.pct(me["std"], 2), "The size of a normal daily swing, up or down.")
-number(row, "Average daily return", explain.pct(me["mean"], 3), "The typical gain or loss on one day.")
 back_button()
 
 if result["suspended"]:
@@ -461,8 +454,6 @@ with risk_tab:
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
         "Market cap (₹ crore)": st.column_config.NumberColumn(format="localized",
                                                               help="Company size. 1 crore = 10 million.")})
-    st.caption("A beta above 1 means bigger moves than the market. "
-               "Market cap is company size.")
     if skipped:
         with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
@@ -491,22 +482,22 @@ with risk_tab:
 
     st.header("2. Who swings the most?")
     ranked = stocks["annual_std"].sort_values()
-    middle = ranked.median()
     position = int((stocks["annual_std"] > me["annual_std"]).sum()) + 1
-    st.markdown(f"**{company}** (blue) ranks **{position} of {len(ranked)}**, where 1 is the biggest swings. "
-                f"Its yearly swing is {explain.pct(me['annual_std'])}; the group's middle value "
-                f"{'(dashed line) ' if has_peers else ''}is {explain.pct(middle)}.")
+    st.markdown(f"**{company}** (blue) ranks **{position} of {len(ranked)}**, where 1 is the biggest swings.")
     figure = go.Figure(go.Bar(
         x=ranked * 100, y=ranked.index, orientation="h", text=[explain.pct(value) for value in ranked],
         marker=dict(color=[BLUE if symbol == company else GREY for symbol in ranked.index], cornerradius=4),
-        textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:.1f}% a year<extra></extra>"))
-    figure.update_xaxes(showgrid=False, showticklabels=False, range=[0, ranked.max() * 115])  # room for the labels
+        textposition="inside", insidetextanchor="start",  # at the start of the bar, away from the dashed line
+        textfont_color="black",
+        hovertemplate="%{y}: %{x:.1f}% a year<extra></extra>"))
+    figure.update_xaxes(showgrid=False, showticklabels=False, range=[0, ranked.max() * 115])  # room for the dashed line's label
     if has_peers:
+        middle = ranked.drop(company).median()  # the same number as in the headline
         figure.add_vline(x=middle * 100, line=dict(color=ORANGE, width=2, dash="dash"),
-                         annotation=dict(text=f"Middle value {explain.pct(middle)}", font_color=ORANGE, yanchor="bottom"),
+                         annotation=dict(text=f"Middle value of the peers {explain.pct(middle)}", font_color=ORANGE, yanchor="bottom",
+                                         xanchor="right"),
                          annotation_position="top")
     show(figure, 90 + 28 * len(ranked), f"{company} ranks {position} of {len(ranked)} by annualised standard deviation")
-    st.caption("Annualised standard deviation: the size of normal swings over a year.")
 
 # ---------- 3. Correlation
 
@@ -515,20 +506,11 @@ with correlation_tab:
         st.header("3. Do they move together?")
         st.markdown(explain.sector_effect(average))
         heatmap(result["correlation"], members, f"Correlation heatmap; the average pair is {average:.2f}")
-        st.caption("Each square is one pair: 1 means they always move together, 0 means no link, below 0 means opposite.")
-        with st.expander("Covariance matrix", icon=":material/table_chart:"):
-            covariance = pd.DataFrame(result["covariance"], members, members) * 10_000
-            st.dataframe(covariance.style.format("{:.2f}"))
-            st.caption("Covariance is correlation with the size of the swings included, here in squared percent per day. "
-                       "The diagonal is each stock's own variance. The portfolio panel uses this table.")
-
         rolling = result["rolling"]
         if rolling["values"]:
             st.subheader("Average correlation over time")
             line_chart(rolling["dates"], {"Average pairwise correlation, past year": (rolling["values"], BLUE)}, 260, ".2f",
                        alt=f"Rolling correlation, latest {rolling['values'][-1]:.2f}")
-            st.caption(f"Each point looks back one year. The latest is {rolling['values'][-1]:.2f}; the range has been "
-                       f"{min(rolling['values']):.2f} to {max(rolling['values']):.2f}. When the line rises, mixing helps less.")
 
         # ---------- 4. Sector and Nifty
 
@@ -536,16 +518,9 @@ with correlation_tab:
         sector = result["sector"]
         nifty = [value / backtest.START_CAPITAL * 100 for value in result["curves"]["nifty"]]
         st.markdown(explain.sector_vs_market(sector["beta"], sector["correlation"]))
-        row = cards(3)
-        number(row, "Sector beta", f"{sector['beta']:.2f}", "How far the peers move when the Nifty moves 1%.")
-        number(row, "Correlation with the Nifty", f"{sector['correlation']:.2f}",
-               "How closely the two lines move day by day; 1 is in step.")
-        number(row, "Index at the end", f"{sector['index'][-1]:,.0f}",
-               f"100 became this much; the Nifty reached {nifty[-1]:,.0f}.")
         line_chart(result["dates"], {"Peers (equal weight)": (sector["index"], ORANGE), "Nifty 50": (nifty, GREY)},
                    alt=f"Peer index ends at {sector['index'][-1]:.0f} and the Nifty at {nifty[-1]:.0f}, both from 100")
-        st.caption(f"Both lines start at 100. The peer line is the average daily return of the {len(members) - 1} peers "
-                   f"used, without {company} itself.")
+        st.caption(f"Both lines start at 100. {company} itself is not in the peer line.")
     else:
         need_a_peer()
 
@@ -593,14 +568,10 @@ with backtest_tab:
                            "Annualised return": table["annual_return"].map(explain.pct),
                            "Maximum drawdown": table["max_drawdown"].map(explain.pct),
                            "Sharpe ratio": table["sharpe"].map("{:.2f}".format)}))
-    for sentence in explain.backtest_lines(table, backtest.START_CAPITAL):
-        st.markdown(f"- {sentence}")
     if (days[-1] - days[0]).days < 365:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")
-    st.caption("Costs and taxes are ignored. The stocks include dividends but the Nifty 50 price index does not, which "
-               "favours the stocks slightly. Today's peers were chosen with hindsight: companies that failed along "
-               "the way are missing.")
+    st.caption("Today's peers were chosen with hindsight, which flatters the two peer lines.")
 
 # ---------- 7. Calm and stress, only if switched on
 
@@ -624,4 +595,19 @@ if crisis_on:
                 with st.expander(f"{len(windows['skipped'])} not included here, and why", icon=":material/block:"):
                     st.dataframe(pd.DataFrame(windows["skipped"].items(), columns=["Company", "Why"]), hide_index=True)
 
+# ---------- What the numbers mean, once, for anyone who wants it
+
+with st.expander("Method and notes", icon=":material/menu_book:"):
+    st.markdown(f"""
+- **Yearly swing:** the standard deviation of daily returns, × √{TRADING_DAYS} trading days.
+- **Beta:** how far a stock tends to move when the Nifty 50 moves 1%. Above 1 means bigger moves than the market.
+- **Correlation:** 1 means two stocks always move together, 0 means no link, below 0 means opposite. "Over time" looks back
+  one year from each day; when it rises, mixing stocks helps less.
+- **Portfolio:** the risk removed is the average of the separate risks minus the risk of the mix.
+- **Maximum drawdown:** the worst fall from a peak.
+- **Sharpe ratio:** return above the risk-free rate for each unit of risk. Below zero means the risk-free rate did better.
+- **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
+- **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
+  corrected for splits only. Saved prices for comparisons begin in 2019.
+""")
 st.caption(DISCLAIMER)

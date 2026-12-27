@@ -30,26 +30,19 @@ def headline(company, swings, average):
 
 
 def sector_effect(average):
-    return (f"Across all pairs the average correlation is **{average:.2f}**: {togetherness(average)}. "
-            "The higher this is, the more one piece of sector or market news moves the whole group at once.")
+    return f"The average correlation is **{average:.2f}**: {togetherness(average)}."
 
 
 def sector_vs_market(beta, correlation):
     size = "more than" if beta > 1.05 else "less than" if beta < 0.95 else "about as much as"
-    return (f"A beta of **{beta:.2f}** means that on a day the Nifty moves 1%, these peers have tended to move "
-            f"about {beta:.2f}%, which is {size} the market. The Nifty's moves account for about "
-            f"**{pct(correlation ** 2, 0)}** of the peers' day-to-day movement; the rest comes from the "
-            "sector and the companies themselves.")
+    return (f"The peers have a beta of **{beta:.2f}**: they move {size} the market. "
+            f"The Nifty explains about **{pct(correlation ** 2, 0)}** of their daily moves.")
 
 
 def diversification(risk):
     if risk["benefit"] < 0.00005:  # rounds to 0.00%: all the money is in one stock, or they move in step
-        return (f"This mix swings {pct(risk['portfolio_std'], 2)} on a typical day, the same as the average of its "
-                "parts. Mixing removes no risk here: that needs money in at least two stocks that move differently.")
-    share = risk["benefit"] / risk["average_std"] if risk["average_std"] else 0
-    return (f"Held separately, these stocks swing {pct(risk['average_std'], 2)} on a typical day on average. "
-            f"Held together, the mix swings {pct(risk['portfolio_std'], 2)}, because their bad days do not all "
-            f"fall on the same date. Mixing them removes about **{pct(share, 0)}** of the risk.")
+        return "Mixing removes no risk here: that needs money in at least two stocks that move differently."
+    return f"Mixing these stocks removes about **{pct(risk['benefit'] / risk['average_std'], 0)}** of the risk."
 
 
 def calm_to_stress(calm, stress):
@@ -62,26 +55,6 @@ def calm_to_stress(calm, stress):
                 "together more in the stress window, so diversification helped less there.")
     return (f"The average correlation fell from **{calm:.2f}** to **{stress:.2f}**. The stocks moved more "
             "independently in the stress window, so diversification helped more there.")
-
-
-def backtest_lines(table, capital):
-    """One sentence per metric. The table has one row per strategy."""
-    def ends(column):
-        return table[column].idxmax(), table[column].max(), table[column].idxmin(), table[column].min()
-
-    top, high, low, least = ends("total_return")
-    lines = [f"**Total return:** ₹{capital:,.0f} became ₹{capital * (1 + high):,.0f} with {top}, "
-             f"and ₹{capital * (1 + least):,.0f} with {low}."]
-    top, high, low, least = ends("annual_return")
-    lines.append(f"**Annualised return:** the same result as a steady yearly rate, from {pct(least)} ({low}) "
-                 f"to {pct(high)} ({top}).")
-    top, high, low, least = ends("max_drawdown")
-    lines.append(f"**Maximum drawdown:** the worst fall from a peak was {pct(-least)} for {low}, "
-                 f"and {pct(-high)} for {top}.")
-    top, high, low, least = ends("sharpe")
-    lines.append(f"**Sharpe ratio:** return above the risk-free rate for each unit of risk. It was highest for {top} "
-                 f"({high:.2f}) and lowest for {low} ({least:.2f}); below zero means the risk-free rate did better.")
-    return lines
 
 
 def about(overview, industry, market_cap_cr, listed_on):

@@ -100,8 +100,7 @@ def test_comparison_numbers():
     company = 100 * np.cumprod(1 + 2 * move)
     lines = compare.from_100(pd.DataFrame({"CO": company, NIFTY: index}, index=pd.bdate_range("2024-01-01", periods=90)))
     result = compare.comparison_table(lines, "CO")
-    assert result.loc[NIFTY, "beta"] == pytest.approx(2) and result.loc[NIFTY, "correlation"] == pytest.approx(1)
-    assert result.loc["CO", "annual_std"] == pytest.approx(2 * result.loc[NIFTY, "annual_std"])
+    assert result.loc[NIFTY, "correlation"] == pytest.approx(1)
     assert result.loc["CO", "total_return"] == pytest.approx(lines["CO"].iloc[-1] / 100 - 1)
 
 

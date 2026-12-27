@@ -36,7 +36,7 @@ Run the tests with:
 ## The two pages
 
 1. **Start page.** Choose a company. Its suggested peers, the dates, the optional crisis comparison and the risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
-2. **Results.** What the company does, then its price beside the Nifty 50 and an index of its peers (or on its own, as candles or a line), then the risk panels.
+2. **Results.** What the company does, then its price beside the Nifty 50 and an index of its peers (or on its own, as candles or a line), then the risk panels. "Method and notes" at the bottom explains each number once.
 
 **The price chart** opens on the last year. "Max" starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
 

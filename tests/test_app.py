@@ -1,4 +1,5 @@
 """Run the real dashboard page against a small made-up database."""
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
@@ -261,7 +262,7 @@ def test_short_periods(app):
         app.session_state["kind"] = "Compare"
         app.run()
         assert not app.exception and "days of prices in common" not in text(app)
-        assert ("Yearly swing" in app.table[0].value) == (period != "1D")
+        assert ("Correlation with POLYCAB" in app.table[0].value) == (period != "1D")
 
 
 def test_own_index_follows_the_chosen_peers(app):
@@ -272,3 +273,15 @@ def test_own_index_follows_the_chosen_peers(app):
     app.main.multiselect[0].set_value([])
     app.main.multiselect[1].set_value([]).run()
     assert not app.exception and "Choose an index or a company above" in text(app)
+
+
+def test_nothing_is_said_twice(app):
+    app.run()
+    assert app.table[0].value.columns.tolist() == ["Total return", "Correlation with POLYCAB"]  # swing and beta are below
+    labels = [metric.label for metric in app.metric]
+    assert labels[:2] == ["Yearly swing (standard deviation)", "Beta to the Nifty 50"] and len(labels) == 5
+    assert [box.label for box in app.main.expander][-1] == "Method and notes" and "Sharpe ratio" in text(app)
+    assert not any("Covariance" in box.label for box in app.expander) and "₹100,000 became" not in text(app)
+    middle = re.search(r"([\d.]+%) for the peers", text(app))
+    chart = next(chart.proto.spec for chart in app.get("plotly_chart") if "Middle value" in chart.proto.spec)
+    assert f"Middle value of the peers {middle[1]}" in chart  # the same number as in the headline

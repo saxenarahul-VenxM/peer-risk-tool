@@ -1,7 +1,7 @@
 """Put a company beside peers, indices or an index of your own. Every line starts at 100."""
 import pandas as pd
 
-from src.metrics import annualised_std, beta, daily_returns
+from src.metrics import daily_returns
 from src.sector import sector_returns, to_index
 
 
@@ -19,10 +19,8 @@ def from_100(prices):
 
 
 def comparison_table(lines, company):
-    """For each line: total return, yearly swing, and how the company moves with it."""
+    """For each line: total return, and how closely the company moves with it."""
     returns = daily_returns(lines)
     return pd.DataFrame({
         "total_return": lines.iloc[-1] / 100 - 1,
-        "annual_std": annualised_std(returns),
-        "beta": {name: beta(returns[company], returns[name]) for name in lines},
         "correlation": returns.corrwith(returns[company])})
