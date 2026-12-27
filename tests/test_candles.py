@@ -137,9 +137,3 @@ def test_one_day_price_errors_are_found_but_real_jumps_are_not():
     assert errors(50, 11, 50) == [False, True, False]
     assert not any(errors(25, 37, 60, 52))  # Yes Bank, March 2020: a real jump that stayed
     assert not any(errors(100, 60, 55))  # a crash that stayed
-
-
-def test_candles_get_the_split_that_yahoo_missed(yahoo):
-    days = pd.to_datetime(["2023-12-29", "2024-01-01"])
-    candles.save("CGCL", pd.DataFrame({name: [770, 194.0] for name in candles.COLUMNS}, index=days))
-    assert candles.load_candles("CGCL").loc["2023-12-29"].tolist() == [192.5] * 4

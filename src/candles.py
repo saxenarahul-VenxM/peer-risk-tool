@@ -15,7 +15,9 @@ def load_candles(symbol):
     path = FOLDER / f"{symbol}.csv"
     if not path.exists():
         return None
-    return pd.read_csv(path, index_col=0, parse_dates=True).apply(demergers.apply_missed_split, symbol=symbol)
+    table = pd.read_csv(path, index_col=0, parse_dates=True)
+    close = demergers.apply_splits(table["Close"], symbol, demergers.load_actions())
+    return table.mul(close / table["Close"], axis=0)
 
 
 def price_errors(candles):

@@ -94,7 +94,7 @@ def use_packed_copy():
 
 def refresh():
     """Add the newest closing prices to the text files. The full database is not used or changed."""
-    from src import fetch_candles, fetch_prices, update  # imported here so the dashboard never loads yfinance
+    from src import fetch_actions, fetch_candles, fetch_prices, update  # imported here so the dashboard never loads yfinance
 
     unpack()
     symbols = store.read_table("SELECT symbol FROM universe")["symbol"].tolist()
@@ -103,8 +103,9 @@ def refresh():
     update.stop_if_incomplete(symbols, missing)
     members = store.read_table("SELECT symbol FROM index_members")["symbol"].tolist()
     print("Candles not updated:", " ".join(fetch_candles.update_candles(members)) or "none")
+    new_actions = fetch_actions.update()
     prices = prices_as_text([*symbols, *INDICES])
-    if prices == (FOLDER / "prices.csv").read_text(encoding="utf-8"):
+    if not new_actions and prices == (FOLDER / "prices.csv").read_text(encoding="utf-8"):
         print("No new prices, so nothing was changed.")
         return
     last_day = pd.read_csv(StringIO(prices), index_col=0, nrows=0).columns[-1]

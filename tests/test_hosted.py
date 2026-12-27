@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from src import fetch_candles, fetch_prices, hosted, store
+from src import demergers, fetch_actions, fetch_candles, fetch_prices, hosted, store
 from src.indices import INDICES
 from src.store import NIFTY
 
@@ -15,6 +15,8 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "peer_risk.db")
     monkeypatch.setattr(hosted, "FOLDER", tmp_path / "online")
     monkeypatch.setattr(hosted, "UNPACKED", tmp_path / "online.db")
+    monkeypatch.setattr(demergers, "FILE", tmp_path / "online" / "actions.csv")
+    monkeypatch.setattr(fetch_actions, "update", lambda: False)
     store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, ?)", [(s, s) for s in ("BIG", "PEER", "OTHER")])
     store.write_rows("INSERT INTO index_members VALUES (?)", [("BIG",), ("NOTLISTED",)])
     store.write_rows("INSERT INTO prices VALUES (?, ?, 10.5)",
@@ -74,6 +76,13 @@ def test_daily_update_adds_the_new_day_and_the_open_app_sees_it(folder, monkeypa
     hosted.use_packed_copy()
     assert store.get_meta("last_price_date") == "2024-01-03" and store.get_meta("last_update") != "first"
     assert store.load_prices(["BIG"])["BIG"].tolist() == [10.5, 10.5, 11]
+
+
+def test_a_new_demerger_alone_makes_the_open_app_read_again(folder, monkeypatch):
+    answer_with(monkeypatch, [])
+    monkeypatch.setattr(fetch_actions, "update", lambda: True)  # prices came at 5 pm, NSE's list at 8 pm
+    hosted.refresh()
+    assert "first" not in (hosted.FOLDER / "meta.csv").read_text(encoding="utf-8")
 
 
 def test_daily_update_never_touches_the_full_database(folder, monkeypatch):

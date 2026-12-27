@@ -1,7 +1,7 @@
 """The update job. Run it by hand, or every night:  python -m src.update"""
 import sys
 
-from src import fallback_peers, fetch_candles, fetch_prices, precompute, store, universe
+from src import fallback_peers, fetch_actions, fetch_candles, fetch_prices, precompute, store, universe
 from src.indices import INDICES
 
 
@@ -27,6 +27,7 @@ def main():
     stop_if_incomplete(symbols, missing)
     members = store.read_table("SELECT symbol FROM index_members")["symbol"]
     print("Candles not updated:", " ".join(fetch_candles.update_candles([s for s in members if s in symbols])) or "none")
+    fetch_actions.update()
     print("Companies with results:", precompute.precompute_all())
 
 

@@ -79,6 +79,7 @@ Run the tests with:
 | Data | Source |
 |---|---|
 | List of companies | NSE's public equity list |
+| Demergers, splits, bonuses | NSE's public daily files |
 | Daily prices, Nifty 50, industry, market cap | Yahoo Finance, through `yfinance` |
 | Peers | StockScans |
 
@@ -101,11 +102,11 @@ A few companies start with no suggestions because neither source has an NSE peer
 - A peer's short gap is filled with its last known price, for up to 3 trading days. Every fill is logged and shown.
 - A peer is skipped, with the reason shown, if it has a longer gap if its prices start after the first 10% of the period, or if its price never moves.
 - When Yahoo repeats an old price with zero volume during a suspension, that price is dropped.
-- When Yahoo records a split but forgets to apply it to older prices, it is applied. Two cases that Yahoo half applied, CGCL and CONCOR, are listed in `src/demergers.py`.
+- When Yahoo records a split but forgets to apply it to older prices, it is applied. When Yahoo applies one only to part of the older prices, as with CGCL and CONCOR, NSE's list of splits and bonuses shows it, and the rest is corrected too. Bonuses under 15% are too small to check this way.
 
 ## Limitations
 
-- **Demergers are left out by hand.** Yahoo does not adjust for them, or gets it wrong. For 31 companies, among them Tata Motors PV, Vedanta and ITC, `src/demergers.py` lists the day; that day's change counts as zero, so the part of the business that left is not counted as a loss. All one-day falls above 35% were checked, against StockScans' corporate events, but not all smaller ones, so a few small demergers may still count as falls, and new ones must be added to the list. Candles still show the jump.
+- **Demerger days are left out.** Yahoo does not adjust for them, or gets it wrong. The daily update reads new demergers from NSE's public daily files into `data/online/actions.csv`; that day's change counts as zero, so the part of the business that left is not counted as a loss, and what the market did that day is lost too. The list goes back to 2019. NSE files a few under other names, such as IIFL's in 2019 (added by hand), so one can still be missing. Candles still show the jump.
 - **Some price jumps are data errors.** The dashboard warns about any other move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. A few are real, such as Yes Bank in March 2020.
 - **The Nifty line leaves out dividends,** while the stocks include them. This favours the stocks slightly.
 - **Nine sector indices are missing.** Yahoo has almost no history for Nifty Media, Private Bank, Healthcare, Consumer Durables, Oil & Gas, Commodities, Services, Midcap 100 and Smallcap 100. Sixteen others are included.
@@ -128,7 +129,7 @@ A few companies start with no suggestions because neither source has an NSE peer
 .venv\Scripts\python -m src.update
 ```
 
-This refreshes the company list, industry tags, prices, indices and candles, then works out every result again. It downloads only the newest dates, and reloads a stock's full history when a split or dividend has changed its old prices. If Yahoo refuses the Nifty or more than a fifth of the stocks, it stops and keeps the old results; run it again later. Before 4 pm IST it ignores the current day, because the price is still moving.
+This refreshes the company list, industry tags, prices, indices and candles, then works out every result again. It also adds new demergers, splits and bonuses from NSE; if NSE refuses, the saved list is used and the next update tries again. It downloads only the newest dates, and reloads a stock's full history when a split or dividend has changed its old prices. If Yahoo refuses the Nifty or more than a fifth of the stocks, it stops and keeps the old results; run it again later. Before 4 pm IST it ignores the current day, because the price is still moving.
 
 **Every night.** In Windows Task Scheduler, create a daily task for 7 pm:
 
@@ -188,7 +189,7 @@ On Streamlit Community Cloud, choose this repository and `app.py`.
 | `src/portfolio.py` | Portfolio risk and diversification |
 | `src/regimes.py` | Calm versus stress, rolling correlation |
 | `src/backtest.py` | The three strategies |
-| `src/demergers.py` | The list of demergers and missed splits, whose price jumps are left out |
+| `src/demergers.py`, `src/fetch_actions.py` | Correct demergers and missed splits; read new ones from NSE |
 | `src/clean.py` | Lines up dates, fills short gaps, skips unusable peers |
 | `src/explain.py` | The sentences that explain the numbers |
 | `src/precompute.py` | Works out and stores every result |

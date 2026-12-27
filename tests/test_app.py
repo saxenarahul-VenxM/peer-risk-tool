@@ -35,6 +35,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(precompute, "ProcessPoolExecutor", ThreadPoolExecutor)  # four companies do not need a process per core
     precompute.precompute_all()
     monkeypatch.setattr(candles, "FOLDER", tmp_path / "candles")
+    monkeypatch.setattr(demergers, "FILE", tmp_path / "actions.csv")
     page = AppTest.from_file("../app.py", default_timeout=60)
     page.session_state["opened"] = True  # skip the landing page
     page.session_state["company"] = "POLYCAB"
@@ -332,8 +333,8 @@ def test_a_company_without_peers_is_compared_with_the_nifty(app):
     assert not app.exception and "None of its peers has enough prices in these dates" in text(app)
 
 
-def test_a_demerger_is_left_out_and_explained(app, monkeypatch):
-    monkeypatch.setitem(demergers.DEMERGERS, "POLYCAB", ["2025-10-14"])
+def test_a_demerger_is_left_out_and_explained(app):
+    demergers.save_actions(pd.DataFrame({"symbol": ["POLYCAB"], "date": ["2025-10-14"], "factor": [None]}))
     store.write_rows("UPDATE prices SET close = close * 0.5 WHERE symbol = ? AND date >= '2025-10-14'", [("POLYCAB",)])
     precompute.precompute_all()
     st.cache_data.clear()
