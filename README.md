@@ -33,6 +33,17 @@ Run the tests with:
 .venv\Scripts\python -m pytest tests -v
 ```
 
+## The two pages
+
+1. **Start page.** Choose the company, peers, dates, crisis windows and risk-free rate, then press Analyse. The same inputs stay in the sidebar of the next page.
+2. **Results.** What the company does, then its price as candles or a line, then the risk panels.
+
+**The price chart** starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
+
+**Compare** the company with up to three indices or peers, and with an index of your own. All lines then start at 100 on the first day they all have a price, 2019 at the earliest.
+
+**Your own index** holds an equal weight in each company you pick, reset every day. A company joins on the first day it has a return.
+
 ## The method in plain English
 
 **Daily return.** Today's price divided by yesterday's, minus 1. Prices are adjusted for splits and dividends.
@@ -89,6 +100,10 @@ A few companies start with no suggestions because neither source has an NSE peer
 
 - **Some price jumps are not real.** Yahoo does not adjust for demergers, and it has some plain errors. The dashboard warns about any move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. Those risk numbers are distorted.
 - **The Nifty line leaves out dividends,** while the stocks include them. This favours the stocks slightly.
+- **Nine sector indices are missing.** Yahoo has almost no history for Nifty Media, Private Bank, Healthcare, Consumer Durables, Oil & Gas, Commodities, Services, Midcap 100 and Smallcap 100. Sixteen others are included.
+- **Candles cover the Nifty 500 only.** Other companies get a line of closing prices since 2019.
+- **An own index also uses hindsight,** because you pick its companies knowing how they did.
+- **The descriptions were written once,** in short form from Yahoo's company profiles, for the Nifty 500 (`src/about.csv`). They do not update themselves.
 - **The backtest uses hindsight.** Today's peers are the companies that survived. Those that failed or were delisted are missing, so the results look better than a real investor's would have.
 - **Costs and taxes are ignored.**
 - **Most StockScans lists were rebuilt, not copied.** 93 companies have StockScans' own peer answer. For the rest, the same rule was applied to its screener data. Tested on those 93, the rebuilt list was identical for 89 and differed by one or two peers at the edge for 4, because the two StockScans tools quote slightly different market caps.
@@ -104,7 +119,7 @@ A few companies start with no suggestions because neither source has an NSE peer
 .venv\Scripts\python -m src.update
 ```
 
-This refreshes the company list, industry tags and prices, then works out every result again. It downloads only the newest dates, and reloads a stock's full history when a split or dividend has changed its old prices. If Yahoo refuses the Nifty or more than a fifth of the stocks, it stops and keeps the old results; run it again later. Before 4 pm IST it ignores the current day, because the price is still moving.
+This refreshes the company list, industry tags, prices, indices and candles, then works out every result again. It downloads only the newest dates, and reloads a stock's full history when a split or dividend has changed its old prices. If Yahoo refuses the Nifty or more than a fifth of the stocks, it stops and keeps the old results; run it again later. Before 4 pm IST it ignores the current day, because the price is still moving.
 
 **Every night.** In Windows Task Scheduler, create a daily task for 7 pm:
 
@@ -123,13 +138,13 @@ This refreshes the company list, industry tags and prices, then works out every 
 
 ## Putting it online
 
-The full database is about 196 MB, and GitHub refuses files over 100 MB. So the online app uses a small copy in `data/online/` (about 17 MB of text files): the Nifty 500 companies, and prices for every peer they use. Companies outside the Nifty 500 can be added as peers if they are in the copy, but not opened on their own. The app turns the files into a database by itself when `data/peer_risk.db` is not there, which takes some seconds on the first visit after an update.
+The full database is about 196 MB, and GitHub refuses files over 100 MB. So the online app uses a small copy in `data/online/` (about 90 MB of text files): the Nifty 500 companies, prices for every peer they use, the indices, and one candle file per company in `candles/`. Companies outside the Nifty 500 can be added as peers if they are in the copy, but not opened on their own. The app turns the files into a database by itself when `data/peer_risk.db` is not there, which takes some seconds on the first visit after an update.
 
 **The online copy updates itself.** `.github/workflows/daily-update.yml` runs on GitHub at about 4:47 pm and 8:17 pm IST, Monday to Friday, after NSE closes at 3:30 pm. It downloads the new closing prices from Yahoo and pushes them, and Streamlit then refreshes the app. GitHub can start a job late. The second run repeats the work in case Yahoo was late or refused the first one. On a holiday nothing changes. If too many prices are missing, the job fails, keeps the old data, and GitHub emails you. To run it by hand, open the repository's Actions tab, choose "Daily price update" and press "Run workflow".
 
-The files are text because Git stores only the changes in a text file, so the repository grows by about 0.1 MB a day.
+The files are text because Git stores only the changes in a text file, so each update adds little.
 
-The daily job updates prices only. The peer lists, Nifty 500 members and market caps stay as they were when the copy was made. To refresh those, get the latest files, make a new copy from an updated full database, and upload it:
+The daily job updates prices, indices and candles only. The peer lists, Nifty 500 members and market caps stay as they were when the copy was made. To refresh those, get the latest files, make a new copy from an updated full database, and upload it:
 
 ```powershell
 git pull
@@ -156,6 +171,9 @@ On Streamlit Community Cloud, choose this repository and `app.py`.
 | `app.py` | The dashboard |
 | `src/metrics.py` | Returns, standard deviation, beta, correlation |
 | `src/sector.py` | The peers as one line |
+| `src/compare.py` | The company beside peers, indices or your own index |
+| `src/indices.py` | The list of Nifty indices |
+| `src/candles.py`, `src/fetch_candles.py` | Read and download the candles |
 | `src/portfolio.py` | Portfolio risk and diversification |
 | `src/regimes.py` | Calm versus stress, rolling correlation |
 | `src/backtest.py` | The three strategies |

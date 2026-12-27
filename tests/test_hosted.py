@@ -4,7 +4,8 @@ import threading
 
 import pytest
 
-from src import fetch_prices, hosted, store
+from src import fetch_candles, fetch_prices, hosted, store
+from src.indices import INDICES
 from src.store import NIFTY
 
 
@@ -38,10 +39,11 @@ def names(table, column):
 def answer_with(monkeypatch, new_prices, missing=()):
     """Stand in for Yahoo: save these (symbol, date, price) rows and report these symbols as missing."""
     def update_prices(symbols, path=None):
-        assert sorted(symbols) == ["BIG", "PEER"]
+        assert symbols == ["BIG", "PEER", *INDICES]
         store.write_rows("INSERT OR REPLACE INTO prices VALUES (?, ?, ?)", new_prices)
         return list(missing)
     monkeypatch.setattr(fetch_prices, "update_prices", update_prices)
+    monkeypatch.setattr(fetch_candles, "update_candles", lambda companies: [] if companies == ["BIG"] else companies)
 
 
 def test_small_copy_keeps_index_companies_and_their_peers(folder):

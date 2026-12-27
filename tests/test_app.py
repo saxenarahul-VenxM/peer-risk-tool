@@ -5,7 +5,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src import precompute, store, universe
+from src import candles, precompute, store, universe
 from src.store import NIFTY
 
 
@@ -25,7 +25,10 @@ def app(tmp_path, monkeypatch):
             for i, day in enumerate(dates) if symbol != "LATE" or day > "2025-06-01"]
     store.write_rows("INSERT INTO prices VALUES (?, ?, ?)", rows)
     precompute.precompute_all()
-    return AppTest.from_file("../app.py", default_timeout=60)
+    monkeypatch.setattr(candles, "FOLDER", tmp_path / "candles")
+    page = AppTest.from_file("../app.py", default_timeout=60)
+    page.session_state["opened"] = True  # skip the landing page
+    return page
 
 
 def text(app):
@@ -35,8 +38,8 @@ def text(app):
 def test_default_page_uses_stored_results(app, monkeypatch):
     app.run()
     assert not app.exception
-    assert app.multiselect[0].value == ["KEI", "LATE"]
-    assert len(app.header) == 8  # seven panels and the sidebar heading
+    assert app.sidebar.multiselect[0].value == ["KEI", "LATE"]
+    assert len(app.header) == 10  # price, risk, seven panels and the sidebar heading
     assert "industry-based" in text(app) and "This is not investment advice" in text(app)
     assert app.dataframe[0].value["Status"].tolist() == ["Used", "Used", "Skipped"]
     assert "too late for this date range" in str(app.dataframe[1].value["Why it was skipped"].tolist())
@@ -50,7 +53,7 @@ def test_page_opens_with_the_answer_and_tabs(app):
 
 def test_tabs_that_need_a_peer_say_so(app):
     app.run()
-    app.multiselect[0].set_value([]).run()
+    app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception
     assert len(app.tabs) == 5
     for tab in app.tabs[1:3]:
@@ -59,39 +62,39 @@ def test_tabs_that_need_a_peer_say_so(app):
 
 def test_peers_can_be_removed_and_added(app):
     app.run()
-    app.multiselect[0].set_value(["ALONE"]).run()
+    app.sidebar.multiselect[0].set_value(["ALONE"]).run()
     assert not app.exception
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
     assert table["Source"].tolist() == ["the company", "added by you"]
-    app.multiselect[0].set_value([]).run()
+    app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception and "No peers chosen" in text(app)
 
 
 def test_other_company_dates_and_rate(app):
     app.run()
-    app.selectbox[0].set_value("ALONE").run()
-    assert not app.exception and app.multiselect[0].value == []
-    app.selectbox[0].set_value("LATE").run()
+    app.sidebar.selectbox[0].set_value("ALONE").run()
+    assert not app.exception and app.sidebar.multiselect[0].value == []
+    app.sidebar.selectbox[0].set_value("LATE").run()
     assert not app.exception and "may not have been listed yet" in text(app)
-    app.selectbox[0].set_value("POLYCAB").run()
-    app.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    app.sidebar.selectbox[0].set_value("POLYCAB").run()
+    app.sidebar.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and app.dataframe[0].value["Status"].tolist() == ["Used"] * 3
-    app.date_input[0].set_value((pd.Timestamp("2026-12-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    app.sidebar.date_input[0].set_value((pd.Timestamp("2026-12-01").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and "usable prices" in text(app)
 
 
 def test_yearly_return_of_a_short_period_is_flagged(app):
     app.run()
     assert "less than a year" not in text(app)
-    app.date_input[0].set_value((pd.Timestamp("2026-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    app.sidebar.date_input[0].set_value((pd.Timestamp("2026-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and "less than a year" in text(app)
 
 
 def test_search_box_covers_every_company(app):
     app.run()
-    assert app.selectbox[0].value == "POLYCAB"
-    assert {option.split(" · ")[0] for option in app.selectbox[0].options} == {"POLYCAB", "KEI", "LATE", "ALONE"}
+    assert app.sidebar.selectbox[0].value == "POLYCAB"
+    assert {option.split(" · ")[0] for option in app.sidebar.selectbox[0].options} == {"POLYCAB", "KEI", "LATE", "ALONE"}
 
 
 def test_all_weights_zero_shows_a_message(app, monkeypatch):
@@ -112,8 +115,8 @@ def test_no_data_yet(tmp_path, monkeypatch):
 def test_only_companies_with_results_can_be_opened(app):
     store.write_rows("DELETE FROM group_metrics WHERE company = ?", [("ALONE",)])  # as in the small online copy
     app.run()
-    assert "ALONE" not in {option.split(" · ")[0] for option in app.selectbox[0].options}
-    assert "ALONE" in {option.split(" · ")[0] for option in app.multiselect[0].options}  # still can be added as a peer
+    assert "ALONE" not in {option.split(" · ")[0] for option in app.sidebar.selectbox[0].options}
+    assert "ALONE" in {option.split(" · ")[0] for option in app.sidebar.multiselect[0].options}  # still can be added as a peer
 
 
 def test_online_copy_without_stored_results_shows_the_same_page(app):
@@ -124,4 +127,42 @@ def test_online_copy_without_stored_results_shows_the_same_page(app):
     st.cache_data.clear()
     app.run()
     assert not app.exception and text(app) == before and app.dataframe[0].value.equals(table)
-    assert [option.split(" · ")[0] for option in app.selectbox[0].options] == ["KEI", "POLYCAB"]
+    assert [option.split(" · ")[0] for option in app.sidebar.selectbox[0].options] == ["KEI", "POLYCAB"]
+
+
+def button(app, label):
+    return next(item for item in app.button if label in item.label)
+
+
+def test_landing_page_choices_are_kept_on_the_next_page_and_back(app):
+    app.session_state["opened"] = False
+    app.run()
+    assert not app.exception and len(app.tabs) == 0 and len(app.sidebar.selectbox) == 0
+    app.selectbox[0].set_value("KEI").run()
+    app.multiselect[0].set_value(["ALONE"]).run()
+    app.date_input[0].set_value((pd.Timestamp("2024-01-01").date(), pd.Timestamp("2026-06-30").date())).run()
+    app.number_input[0].set_value(5.0).run()
+    button(app, "Analyse").click().run()
+    assert not app.exception and len(app.tabs) == 5
+    assert app.sidebar.selectbox[0].value == "KEI" and app.sidebar.multiselect[0].value == ["ALONE"]
+    assert app.sidebar.number_input[0].value == 5.0 and "2024-01-01 to 2026-06-30" in text(app)
+    button(app, "Start page").click().run()
+    assert len(app.tabs) == 0 and app.selectbox[0].value == "KEI" and app.multiselect[0].value == ["ALONE"]
+
+
+def test_price_chart_and_comparison(app):
+    days = pd.bdate_range("2010-01-01", "2026-12-24")
+    candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0}, index=days))
+    app.run()
+    assert not app.exception and "since 1 January 2010" in text(app)
+    app.main.multiselect[0].set_value([NIFTY, "KEI"]).run()
+    assert not app.exception
+    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI"]
+    app.main.multiselect[1].set_value(["KEI", "LATE"]).run()  # an own index, with one company that listed later
+    assert not app.exception
+    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI", "My index (2 companies)"]
+
+
+def test_a_company_without_candles_still_has_a_line(app):
+    app.run()
+    assert not app.exception and "No candles are saved" in text(app)

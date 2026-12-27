@@ -5,6 +5,7 @@ import pandas as pd
 import yfinance as yf
 
 from src import store
+from src.indices import INDICES
 
 IST = timezone(timedelta(hours=5, minutes=30))
 # The dashboard's default range is five years, but the 2020 stress window needs older prices.
@@ -13,7 +14,7 @@ BATCH = 100
 
 
 def yahoo_symbol(symbol):
-    return symbol if symbol == store.NIFTY else f"{symbol}.NS"
+    return symbol if symbol in INDICES else f"{symbol}.NS"
 
 
 def last_finished_day(now=None):
@@ -36,7 +37,7 @@ def download(symbols, start):
         close = close[close > 0]
         if close.empty:  # Yahoo failed for this stock, and then its other columns can be absent too
             continue
-        if symbol != store.NIFTY:  # an index has no volume or splits of its own
+        if symbol not in INDICES:  # an index has no volume or splits of its own
             splits = table["Stock Splits"][ticker]
             if (splits > 0).any():
                 with_split.add(symbol)

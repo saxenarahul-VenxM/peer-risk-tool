@@ -16,6 +16,7 @@ from io import StringIO
 import pandas as pd
 
 from src import store
+from src.indices import INDICES
 
 FOLDER = store.DB_PATH.with_name("online")
 UNPACKED = store.DB_PATH.with_name("online.db")
@@ -27,7 +28,7 @@ def pack():
     """Write the Nifty 500 companies and their peers from the full database as text files."""
     listed = set(store.read_table("SELECT symbol FROM universe")["symbol"])
     companies = listed & set(store.read_table("SELECT symbol FROM index_members")["symbol"])
-    needed = {*companies, store.NIFTY}
+    needed = {*companies, *INDICES}
     for company in companies:
         needed.update(store.load_group(company)["peers"])
     FOLDER.mkdir(exist_ok=True)
@@ -41,7 +42,7 @@ def pack():
             rows = rows[rows["company"].isin(companies)]
         write(table, rows.to_csv(index=False, lineterminator="\n"))
     write("prices", prices_as_text(sorted(needed)))
-    return len(companies), len(needed) - 1
+    return len(companies), len(needed) - len(INDICES)
 
 
 def write(table, text):
@@ -90,14 +91,16 @@ def use_packed_copy():
 
 def refresh():
     """Add the newest closing prices to the text files. The full database is not used or changed."""
-    from src import fetch_prices, update  # imported here so the dashboard never loads yfinance
+    from src import fetch_candles, fetch_prices, update  # imported here so the dashboard never loads yfinance
 
     unpack()
     symbols = store.read_table("SELECT symbol FROM universe")["symbol"].tolist()
-    missing = fetch_prices.update_prices(symbols)
+    missing = fetch_prices.update_prices([*symbols, *INDICES])
     print(f"Not updated by Yahoo {len(missing)}:", " ".join(missing))
     update.stop_if_incomplete(symbols, missing)
-    prices = prices_as_text([*symbols, store.NIFTY])
+    members = store.read_table("SELECT symbol FROM index_members")["symbol"].tolist()
+    print("Candles not updated:", " ".join(fetch_candles.update_candles(members)) or "none")
+    prices = prices_as_text([*symbols, *INDICES])
     if prices == (FOLDER / "prices.csv").read_text(encoding="utf-8"):
         print("No new prices, so nothing was changed.")
         return

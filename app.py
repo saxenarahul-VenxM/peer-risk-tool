@@ -1,12 +1,15 @@
 """Peer Risk Tool dashboard. It only reads the local database; it never fetches live data."""
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src import backtest, explain, hosted, regimes, store
+from src import backtest, candles, compare, explain, hosted, regimes, store
+from src.clean import last_long_gap
 from src.fallback_peers import ADDED, suggest_peers, tidy_selection
+from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation
 from src.portfolio import portfolio_risk
 from src.precompute import analyse, default_range
@@ -15,8 +18,11 @@ from src.precompute import analyse, default_range
 BLUE, ORANGE, AQUA, GREY = "#257de0", "#e76624", "#00a888", "#8a94a3"
 # Correlation colours: blue = move together, grey = unrelated, red = move in opposite directions.
 CORRELATION_COLOURS = [[0, "#ec4647"], [0.5, "#efefef"], [0.75, "#6aabf1"], [1, "#0e3d7e"]]
-DASHES = ["solid", "dash", "dot"]  # so lines differ by pattern too, not only by colour
+LINE_COLOURS = [BLUE, ORANGE, AQUA, "#d28e05", "#9887ef"]
+DASHES = ["solid", "dash", "dot", "dashdot", "longdash"]  # so lines differ by pattern too, not only by colour
 DEFAULT_RISK_FREE = 6.5
+FIRST_DAY = date(2019, 1, 1)  # the first day with saved prices
+PERIODS = {"1Y": 1, "3Y": 3, "5Y": 5, "Max": 100}
 STRATEGIES = {"rebalanced": "Equal weight, rebalanced monthly",
               "buy_and_hold": "Equal weight, buy and hold", "nifty": "Nifty 50"}
 DISCLAIMER = "For education only. Past risk does not predict future returns. This is not investment advice."
@@ -66,6 +72,18 @@ def analyse_choice(company, peers, start, end, version):
 @st.cache_data(max_entries=50)
 def compare_choice(company, peers, calm, stress, version):
     return regimes.compare(load_prices((company, *peers), version), company, peers, calm, stress)
+
+
+@st.cache_data(max_entries=50)
+def load_candles(symbol, version):
+    return candles.load_candles(symbol)
+
+
+@st.cache_data
+def load_about():
+    """What each Nifty 500 company does, in a few words."""
+    rows = pd.read_csv(Path(__file__).parent / "src" / "about.csv", keep_default_na=False)
+    return dict(zip(rows["symbol"], rows["about"]))
 
 
 # ---------- Small building blocks
@@ -118,9 +136,15 @@ def warn_about(moves):
                    icon=":material/warning:")
 
 
-def pick_window(label, value, first, last, help_text):
+def remember(key, default):
+    """Keep an input's value when it moves between the landing page and the sidebar."""
+    st.session_state[key] = st.session_state.get(key, default)
+    return key
+
+
+def pick_window(label, key, value, first, last, help_text):
     """A date range input. Streamlit returns one date while the user is still choosing the second."""
-    chosen = st.date_input(label, value=value, min_value=first, max_value=last, help=help_text)
+    chosen = st.date_input(label, min_value=first, max_value=last, help=help_text, key=remember(key, as_dates(value)))
     if len(chosen) != 2:
         st.info(f"Pick an end date for: {label}")
         st.stop()
@@ -131,7 +155,11 @@ def as_dates(window):
     return tuple(date.fromisoformat(day) for day in window)
 
 
-# ---------- Inputs
+def open_page(results):
+    st.session_state["opened"] = results
+
+
+# ---------- Data
 
 with st.spinner("Loading the latest prices…"):
     hosted.use_packed_copy()
@@ -144,35 +172,163 @@ universe = load_universe(version)
 names = dict(zip(universe["symbol"], universe["name"]))
 symbols = list(names)
 companies = load_companies(version)
+default_dates = default_range(last_price)
 
 
 def label(symbol):
-    return f"{symbol} · {names.get(symbol, symbol)}"
+    return INDICES.get(symbol) or f"{symbol} · {names.get(symbol, symbol)}"
 
 
-with st.sidebar:
-    st.header("Choose what to compare")
-    company = st.selectbox("Company", companies, index=companies.index("POLYCAB") if "POLYCAB" in companies else 0,
-                           format_func=label, filter_mode="contains", help=f"Type a name or symbol. {len(companies):,} NSE companies are here.")
-    saved_peers = load_saved_peers(company, version)
-    suggested, source = suggest_peers(company, saved_peers, universe)
+# ---------- Inputs: the same ones on the landing page and in the sidebar of the results page
+
+def choose_company():
+    company = st.selectbox("Company", companies, format_func=label, filter_mode="contains",
+                           key=remember("company", "POLYCAB" if "POLYCAB" in companies else companies[0]),
+                           help=f"Type a name or symbol. {len(companies):,} NSE companies are here.")
+    suggested, _ = suggest_peers(company, load_saved_peers(company, version), universe)
     chosen = st.multiselect(
-        "Peers", [s for s in symbols if s != company], default=[s for s in suggested if s in names],
-        format_func=label, key=f"peers_{company}", placeholder="Type to add a company",
+        "Peers", [s for s in symbols if s != company], format_func=label, placeholder="Type to add a company",
+        key=remember(f"peers_{company}", [s for s in suggested if s in names]),
         filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
         help="Suggested peers are already filled in. Type to search and click to add; press × to remove.")
-    peers = tidy_selection(company, chosen)
-    first_day, last_day = date.fromisoformat("2019-01-01"), date.fromisoformat(last_price)
-    default_dates = default_range(last_price)
-    dates = pick_window("Date range", as_dates(default_dates), first_day, last_day,
-                        "Used for every panel except calm versus stress.")
+    return company, tidy_selection(company, chosen)
+
+
+def choose_dates():
+    return pick_window("Date range", "dates", default_dates, FIRST_DAY, date.fromisoformat(last_price),
+                       "Used for the risk numbers. The price chart and calm versus stress have their own dates.")
+
+
+def choose_crisis():
+    last_day = date.fromisoformat(last_price)
+    stress = pick_window("Stress window", "stress", regimes.STRESS, FIRST_DAY, last_day,
+                         "Default: the Covid crash of early 2020.")
+    calm = pick_window("Calm window", "calm", regimes.CALM, FIRST_DAY, last_day,
+                       "Default: the 12 months before the stress window.")
+    risk_free = st.number_input("Risk-free rate (% a year)", 0.0, 20.0, step=0.25,
+                                key=remember("risk_free", DEFAULT_RISK_FREE),
+                                help="What a very safe investment pays. Used only in the Sharpe ratio.") / 100
+    return stress, calm, risk_free
+
+
+# ---------- Page 1: the landing page
+
+if not st.session_state.get("opened"):
+    _, page, _ = st.columns([1, 6, 1])
+    with page:
+        st.title("Peer Risk Tool")
+        st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
+                    "Choose a company to see its price since listing, its risk, and how it compares.")
+        with st.container(border=True):
+            left, right = st.columns(2, gap="large")
+            with left:
+                st.subheader("What to compare")
+                company, _ = choose_company()
+                choose_dates()
+            with right:
+                st.subheader("Crisis windows and risk-free rate")
+                choose_crisis()
+            st.button(f"Analyse {company}", type="primary", icon=":material/monitoring:", width="stretch",
+                      on_click=open_page, args=[True])
+        st.caption(f"Latest price: {last_price}. {DISCLAIMER}")
+    st.stop()
+
+# ---------- Page 2: the results
+
+with st.sidebar:
+    st.button("Start page", icon=":material/arrow_back:", on_click=open_page, args=[False])
+    st.header("Choose what to compare")
+    company, peers = choose_company()
+    dates = choose_dates()
     with st.expander("Crisis windows and risk-free rate", icon=":material/tune:"):
-        stress = pick_window("Stress window", as_dates(regimes.STRESS), first_day, last_day,
-                             "Default: the Covid crash of early 2020.")
-        calm = pick_window("Calm window", as_dates(regimes.CALM), first_day, last_day,
-                           "Default: the 12 months before the stress window.")
-        risk_free = st.number_input("Risk-free rate (% a year)", 0.0, 20.0, DEFAULT_RISK_FREE, 0.25,
-                                    help="What a very safe investment pays. Used only in the Sharpe ratio.") / 100
+        stress, calm, risk_free = choose_crisis()
+saved_peers = load_saved_peers(company, version)
+suggested, source = suggest_peers(company, saved_peers, universe)
+facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
+
+st.title("Peer Risk Tool")
+for line in explain.about(names[company], load_about().get(company), facts["industry"], facts["market_cap_cr"],
+                          facts["listed_on"]):
+    st.markdown(line)
+
+
+# ---------- Price since listing, and comparison with peers, indices or an own index
+
+def price_chart(history, kind):
+    """One company's own price, as candles or as a line."""
+    if kind == "Candles":
+        figure = go.Figure(go.Candlestick(
+            x=history.index, open=history["Open"], high=history["High"], low=history["Low"], close=history["Close"],
+            increasing=dict(line=dict(color=AQUA, width=1), fillcolor=AQUA),
+            decreasing=dict(line=dict(color=ORANGE, width=1), fillcolor=ORANGE), name=company))
+        figure.update_layout(xaxis_rangeslider_visible=False, showlegend=False, hovermode="x")
+        figure.update_yaxes(tickprefix="₹", tickformat=",")
+        show(figure, 420, f"Candlestick chart of {company}, latest close ₹{history['Close'].iloc[-1]:,.2f}")
+    else:
+        line_chart(history.index, {company: (history["Close"], BLUE)}, 420, ",.2f", alt=f"Closing price of {company}")
+
+
+def compare_chart(others, own, start):
+    """The company and the chosen lines, all starting at 100."""
+    prices = load_prices(tuple(s for s in dict.fromkeys([company, *others, *own]) if s != store.NIFTY), version)
+    gap = last_long_gap(prices, company, start, last_price)
+    prices = prices.loc[gap[1] if gap else start:]
+    lines = pd.DataFrame({company: prices.get(company)})
+    for symbol in others:
+        lines[INDICES.get(symbol, symbol)] = prices.get(symbol)
+    if own:
+        lines[f"My index ({len(own)} companies)"] = compare.own_index(prices[[s for s in own if s in prices]])
+    lines = compare.from_100(lines.astype(float))
+    if len(lines) < 20:
+        st.info("These have fewer than 20 days of prices in common. Remove one, or choose a longer period.",
+                icon=":material/info:")
+        return
+    line_chart(lines.index, {name: (lines[name], colour) for name, colour in zip(lines, LINE_COLOURS)}, 420, ",.1f",
+               alt=f"{', '.join(lines)} from a common start of 100")
+    table = compare.comparison_table(lines, company)
+    st.markdown(explain.comparison(table, company))
+    st.table(pd.DataFrame({
+        "Total return": table["total_return"].map(explain.pct), "Yearly swing": table["annual_std"].map(explain.pct),
+        f"Beta of {company} to it": table["beta"].map("{:.2f}".format),
+        f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}))
+    st.caption(f"All lines start at 100 on {explain.long_date(lines.index[0])}, the first day in this period on which "
+               "all of them have a price. Saved prices for comparisons begin in 2019. Stocks include dividends and "
+               "indices do not, which favours the stocks slightly. "
+               "Beta: how far the company tends to move when that line moves 1%.")
+
+
+st.header("Price")
+industry = universe[(universe["industry"] == facts["industry"]) & universe["industry"].notna()]
+industry = industry.sort_values("market_cap_cr", ascending=False)["symbol"]
+row = st.columns(2)
+others = row[0].multiselect(
+    "Compare with an index or a peer", [*INDICES, *peers], format_func=label, max_selections=3, key=f"compare_{company}",
+    placeholder="Nifty 50, Nifty Bank, a peer…", select_all=False, filter_mode="contains",
+    help="Up to three. Peers are the ones chosen in the sidebar.")
+own = row[1].multiselect(
+    "Build my own index", tidy_selection(company, [*peers, *industry]), format_func=label, key=f"own_{company}",
+    placeholder="Companies from the same industry", select_all=False, filter_mode="contains",
+    help="Equal weight in each company, every day. A company joins on the first day it has a price.")
+row = st.columns(2)
+period = row[0].segmented_control("Period", list(PERIODS), default="Max", required=True, key="period")
+start = str((pd.Timestamp(last_price) - pd.DateOffset(years=PERIODS[period])).date())
+if others or own:
+    compare_chart(others, own, start)
+else:
+    history = load_candles(company, version)
+    if history is None:
+        closes = load_prices((company,), version).get(company, pd.Series(dtype=float)).dropna().loc[start:]
+        line_chart(closes.index, {company: (closes, BLUE)}, 420, ",.2f", alt=f"Closing price of {company}")
+        st.caption("No candles are saved for this company, so this is its closing price since 2019, with dividends added back.")
+    else:
+        kind = row[1].segmented_control("Show as", ["Candles", "Line"], default="Candles", required=True, key="kind")
+        first = history.index[0]
+        history = history.loc[start:]
+        weekly = kind == "Candles" and len(history) > 260  # about a year; more daily candles are too thin to read
+        price_chart(candles.weekly(history) if weekly else history, kind)
+        st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has, corrected for splits but not for "
+                   f"dividends.{' Each candle is one week; choose 1Y for daily candles.' if weekly else ''}"
+                   f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}")
 
 # ---------- Results: stored ones for the suggested peers, a small recalculation for anything else
 
@@ -188,9 +344,7 @@ with st.spinner("Loading results…"):
     else:
         windows = compare_choice(company, tuple(peers), calm, stress, version)
 
-st.title("Peer Risk Tool")
-st.markdown(f"How risky is **{names[company]}** next to its peers, and how closely do they move together?")
-
+st.header("Risk next to the peers")
 if "error" in result:
     st.error(result["error"], icon=":material/error:")
     st.caption(f"Data last updated {version}. Latest price: {last_price}.")

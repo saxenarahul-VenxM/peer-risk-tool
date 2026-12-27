@@ -1,4 +1,5 @@
 """Plain-English sentences that say what the numbers on the dashboard mean."""
+from datetime import datetime
 
 
 def pct(value, digits=1):
@@ -81,3 +82,26 @@ def backtest_lines(table, capital):
     lines.append(f"**Sharpe ratio:** return above the risk-free rate for each unit of risk. It was highest for {top} "
                  f"({high:.2f}) and lowest for {low} ({least:.2f}); below zero means the risk-free rate did better.")
     return lines
+
+
+def about(name, business, industry, market_cap_cr, listed_on):
+    """Two lines about a company: what it does, then its facts. Anything unknown is left out."""
+    facts = [industry] if industry else []
+    if market_cap_cr and market_cap_cr > 0:
+        lakh = market_cap_cr >= 100_000  # 1 lakh crore = 100,000 crore
+        facts.append(f"market cap ₹{market_cap_cr / 100_000:.2f} lakh crore" if lakh else f"market cap ₹{market_cap_cr:,.0f} crore")
+    if listed_on:
+        facts.append(f"on NSE since {long_date(datetime.strptime(listed_on, '%d-%b-%Y'))}")
+    return ([f"**{name}** {business}."] if business else []) + ([" · ".join(facts)] if facts else [])
+
+
+def long_date(day):
+    return f"{day.day} {day:%B %Y}"
+
+
+def comparison(table, company):
+    """One sentence on who did better. table: one row per line, with its total return."""
+    mine = table.loc[company, "total_return"]
+    others = [f"{'less' if mine < value else 'more'} than {name} ({pct(value)})"
+              for name, value in table["total_return"].drop(company).items()]
+    return f"**{company}** returned {pct(mine)}: {', '.join(others)}."

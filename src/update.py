@@ -1,7 +1,8 @@
 """The update job. Run it by hand, or every night:  python -m src.update"""
 import sys
 
-from src import fallback_peers, fetch_prices, precompute, store, universe
+from src import fallback_peers, fetch_candles, fetch_prices, precompute, store, universe
+from src.indices import INDICES
 
 
 MAX_MISSING = 0.20  # more than this means Yahoo refused us, not that the stocks are gone
@@ -21,9 +22,11 @@ def main():
     if failed:
         print(f"{len(failed)} industries could not be refreshed, so their saved tags are kept. First error: {failed[0]}")
     symbols = store.read_table("SELECT symbol FROM universe")["symbol"].tolist()
-    missing = fetch_prices.update_prices(symbols)
+    missing = fetch_prices.update_prices([*symbols, *INDICES])
     print(f"Not updated by Yahoo {len(missing)}:", " ".join(missing))
     stop_if_incomplete(symbols, missing)
+    members = store.read_table("SELECT symbol FROM index_members")["symbol"]
+    print("Candles not updated:", " ".join(fetch_candles.update_candles([s for s in members if s in symbols])) or "none")
     print("Companies with results:", precompute.precompute_all())
 
 
