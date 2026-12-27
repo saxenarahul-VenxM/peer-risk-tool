@@ -47,7 +47,7 @@ def test_default_page_uses_stored_results(app, monkeypatch):
     assert not app.exception
     assert app.main.multiselect[1].value == ["KEI", "LATE"]
     assert app.header[0].value == "POLYCAB Limited" and app.session_state["period"] == "1Y"
-    assert len(app.header) == 10  # the company, price, risk, six panels and the sidebar heading; the crisis panel is off
+    assert len(app.header) == 11  # the company, price, risk, seven panels and the sidebar heading; the crisis panel is off
     assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "KEI"] and "Status" not in table  # LATE is only in the skipped list
@@ -58,15 +58,15 @@ def test_default_page_uses_stored_results(app, monkeypatch):
 def test_page_opens_with_the_answer_and_tabs(app):
     app.run()
     assert "than its only peer" in text(app)  # LATE is skipped, so KEI is the only peer used
-    assert [tab.label for tab in app.tabs] == ["Risk", "Correlation", "Portfolio", "Backtest"]
+    assert [tab.label for tab in app.tabs] == ["Risk", "Correlation", "Regression", "Portfolio", "Backtest"]
 
 
 def test_tabs_that_need_a_peer_say_so(app):
     app.run()
     app.main.multiselect[1].set_value([]).run()
     assert not app.exception
-    assert len(app.tabs) == 4
-    for tab in app.tabs[1:3]:
+    assert len(app.tabs) == 5
+    for tab in (app.tabs[1], app.tabs[3]):
         assert "at least one peer" in tab.info[0].value
 
 
@@ -154,7 +154,7 @@ def test_landing_page_choices_are_kept_on_the_next_page_and_back(app):
     app.date_input[0].set_value((pd.Timestamp("2024-01-01").date(), pd.Timestamp("2026-06-30").date())).run()
     app.number_input[0].set_value(5.0).run()
     button(app, "Analyse").click().run()
-    assert not app.exception and len(app.tabs) == 4
+    assert not app.exception and len(app.tabs) == 5
     assert app.sidebar.selectbox[0].value == "KEI" and app.main.multiselect[1].value == ["ALONE"]
     assert app.sidebar.number_input[0].value == 5.0 and "2024-01-01 to 2026-06-30" in text(app)
     button(app, "Start page").click().run()
@@ -319,7 +319,7 @@ def test_a_company_without_peers_is_compared_with_the_nifty(app):
     app.main.multiselect[1].set_value([]).run()
     assert "No peers are chosen, so it is compared with the Nifty 50" in text(app)
     assert "ranks" not in text(app) and "2. Who swings the most?" not in [header.value for header in app.header]
-    assert app.tabs[3].table[0].value.index.tolist() == ["POLYCAB", "Nifty 50"]  # the same line is not shown twice
+    assert app.tabs[4].table[0].value.index.tolist() == ["POLYCAB", "Nifty 50"]  # the same line is not shown twice
     assert "hindsight" not in text(app)
     app.main.multiselect[1].set_value(["LATE"]).run()  # chosen, but too new for five years
     assert not app.exception and "None of its peers has enough prices in these dates" in text(app)
@@ -356,3 +356,15 @@ def test_every_note_starts_with_a_star(app):
     assert len(notes) - len(starred) == len(app.metric)  # only the explanations inside the cards have no star
     button(app, "Start page").click().run()
     assert [note.startswith(r"\* ") for note in [item.value for item in app.caption]] == [True]
+
+
+def test_regression_tab_agrees_with_the_beta_card(app):
+    app.run()
+    tab = app.tabs[2]
+    assert tab.label == "Regression" and tab.header[0].value == "5. The market or the industry?"
+    table = tab.table[0].value
+    assert table.columns.tolist() == ["Nifty 50 only", "Nifty 50 and peers"]
+    assert table.loc["Move for each 1% in the Nifty 50", "Nifty 50 only"].startswith(app.metric[3].value + " (")
+    assert table.loc["Move for each 1% in the peers", "Nifty 50 only"] == "–"
+    app.main.multiselect[1].set_value([]).run()  # without peers, only the Nifty is left
+    assert not app.exception and app.tabs[2].table[0].value.columns.tolist() == ["Nifty 50 only"]

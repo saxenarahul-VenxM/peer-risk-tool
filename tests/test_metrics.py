@@ -109,3 +109,38 @@ def test_share_of_the_moves_that_the_market_explains():
     unrelated = pd.Series([0.01, 0.01, -0.01, -0.01])
     returns = pd.DataFrame({"SAME": 2 * market, "HALF": market + unrelated, "NONE": unrelated})
     assert metrics.stock_table(returns, market)["r_squared"].tolist() == pytest.approx([1, 0.5, 0])
+
+
+def test_regression_finds_the_line_and_agrees_with_beta(returns):
+    factors = returns[["B", "C"]]
+    exact, share = metrics.regression(0.0002 + 1.5 * returns["B"] - 0.5 * returns["C"], factors)
+    assert exact["estimate"].tolist() == pytest.approx([0.0002 * 252, 1.5, -0.5]) and share == pytest.approx(1)
+    fit, share = metrics.regression(returns["A"], returns[["B"]])
+    assert fit.loc["B", "estimate"] == pytest.approx(metrics.beta(returns["A"], returns["B"]))
+    assert share == pytest.approx(returns["A"].corr(returns["B"]) ** 2)
+
+
+def test_regression_range_is_right_about_19_times_in_20():
+    random, hits = np.random.default_rng(5), 0
+    for _ in range(400):
+        market = pd.Series(random.normal(0, 0.01, 250))
+        # The noise is bigger on big market days, as in real prices.
+        stock = 1.2 * market + random.normal(0, 1, 250) * (0.005 + market.abs())
+        fit, _ = metrics.regression(stock, market.to_frame("Nifty"))
+        hits += fit.loc["Nifty", "low"] < 1.2 < fit.loc["Nifty", "high"]
+    assert 0.92 < hits / 400 < 0.98
+
+
+def test_regression_with_a_factor_that_never_moves(returns):
+    fit, _ = metrics.regression(returns["A"], returns[["B"]].assign(still=0.0))
+    assert fit.loc["still", "estimate"] == 0 and fit.notna().all().all()
+
+
+def test_regression_sentences():
+    def fit(low, high):
+        return pd.DataFrame({"estimate": [(low + high) / 2], "low": [low], "high": [high]}, index=["alpha"])
+    assert "may be luck" in explain.alpha("KEI", fit(-0.1, 0.5)) and "20.0% a year more" in explain.alpha("KEI", fit(-0.1, 0.5))
+    assert "unlikely to be luck" in explain.alpha("KEI", fit(-0.5, -0.1)) and "30.0% a year less" in explain.alpha("KEI", fit(-0.5, -0.1))
+    assert "from **10%** to **21%**" in explain.peers_add(0.10, 0.21, 0.4) and "industry" in explain.peers_add(0.10, 0.21, 0.4)
+    assert "opposite" in explain.peers_add(0.10, 0.21, -0.4)
+    assert "almost nothing" in explain.peers_add(0.50, 0.505, 0.1)

@@ -2,15 +2,16 @@
 
 How risky is an Indian listed stock next to its peers, and do they all fall together in a crisis?
 
-Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows seven panels:
+Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows eight panels:
 
 1. **Peer table:** size, beta, the biggest fall and the distance from the peak
 2. **Standard deviation:** who swings the most
 3. **Correlation heatmap:** who moves with whom
 4. **Sector line:** the peers as one index, against the Nifty 50
-5. **Portfolio:** how much risk disappears when you hold them together
-6. **Backtest:** what ₹1,00,000 would have become
-7. **Calm versus stress** (off until you switch it on): the same correlations before and during the Covid crash
+5. **Regression:** whether the stock follows the market or its industry, and whether its alpha could be luck
+6. **Portfolio:** how much risk disappears when you hold them together
+7. **Backtest:** what ₹1,00,000 would have become
+8. **Calm versus stress** (off until you switch it on): the same correlations before and during the Covid crash
 
 *For education only. Past risk does not predict future returns. This is not investment advice.*
 
@@ -51,6 +52,8 @@ Run the tests with:
 **Standard deviation.** The size of a normal daily swing. Multiplied by √252 (the trading days in a year), it becomes a yearly figure. A higher number means a bumpier ride.
 
 **Beta.** How far a stock tends to move when the Nifty 50 moves 1%. It is the covariance of the stock with the Nifty, divided by the variance of the Nifty. **R²**, the correlation squared, says how much of the stock's daily movement the Nifty explains; when it is low, beta says little about any one day.
+
+**Regression.** Each day is a dot: the Nifty's move across, the stock's move up. The straight line that fits the dots best has beta as its slope. **Alpha** is the yearly return, above the risk-free rate, that beta does not explain. A second regression adds the average return of the peers, which shows whether the stock follows its industry on top of the market. Each number comes with a 95% range (White's standard errors, which allow for wilder days). If the range of alpha includes zero, it may be luck.
 
 **Biggest fall and distance from the peak.** The worst fall from a high to a later low, and how far the latest price is below the highest one. Both use only the chosen dates, with dividends added back.
 

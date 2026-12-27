@@ -1,5 +1,6 @@
 """Basic risk measures. All of them start from simple daily returns."""
 import numpy as np
+import pandas as pd
 
 TRADING_DAYS = 252  # trading days in a year
 BIG_MOVE = 0.35  # NSE usually halts a stock at 20% a day, so more than this needs a second look
@@ -18,6 +19,26 @@ def annualised_std(returns):
 def beta(returns, market):
     """How much a stock tends to move when the market moves 1%: covariance / market variance."""
     return returns.cov(market) / market.var()
+
+
+def regression(returns, factors):
+    """The best straight line (least squares): return = alpha + slope x each factor + what is left over.
+
+    factors has one column per explanation, for example the Nifty and the peers. Returns a table with the
+    estimate and its 95% range (alpha is scaled to a year), and R², the share of the moves explained.
+    """
+    x = np.column_stack([np.ones(len(factors)), factors])  # the column of ones gives alpha
+    y = returns.to_numpy()
+    inverse = np.linalg.pinv(x.T @ x)
+    estimate = inverse @ x.T @ y
+    left_over = y - x @ estimate
+    # White's standard errors: they stay right when a stock is wilder on wild market days, as stocks are.
+    weighted = x * left_over[:, None]
+    error = np.sqrt(np.diag(inverse @ (weighted.T @ weighted) @ inverse))
+    table = pd.DataFrame({"estimate": estimate, "low": estimate - 1.96 * error, "high": estimate + 1.96 * error},
+                         index=["alpha", *factors.columns])
+    table.loc["alpha"] *= TRADING_DAYS
+    return table, float(1 - left_over.var() / y.var())
 
 
 def average_correlation(matrix):

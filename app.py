@@ -7,12 +7,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
-from src.clean import last_long_gap, late_starts
+from src.clean import clean_prices, last_long_gap, late_starts
 from src.fallback_peers import industry_peers, suggest_peers, tidy_selection
 from src.indices import INDICES
-from src.metrics import TRADING_DAYS, average_correlation
+from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
 from src.portfolio import portfolio_risk
 from src.precompute import MIN_DAYS, analyse, default_range
+from src.sector import sector_returns
 
 # These steps are readable on both the light and the dark page.
 BLUE, ORANGE, AQUA, GREY = "#257de0", "#e76624", "#00a888", "#8a94a3"
@@ -70,6 +71,12 @@ def analyse_choice(company, peers, start, end, version):
 
 
 @st.cache_data(max_entries=50)
+def load_returns(company, peers, start, end, version):
+    """The same cleaned daily returns that analyse() uses."""
+    return daily_returns(clean_prices(load_prices((company, *peers), version), company, peers, start, end)[0])
+
+
+@st.cache_data(max_entries=50)
 def compare_choice(company, peers, calm, stress, version):
     return regimes.compare(load_prices((company, *peers), version), company, peers, calm, stress)
 
@@ -107,7 +114,7 @@ def cards(count):
 
 
 def show(figure, height, alt):
-    figure.update_layout(height=height, margin=dict(l=0, r=0, t=30, b=0), xaxis_title=None,
+    figure.update_layout(height=height, margin=dict(l=0, r=0, t=30, b=0),
                          legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0))
     st.plotly_chart(figure, config={"displayModeBar": False}, alt=alt)
 
@@ -115,6 +122,21 @@ def show(figure, height, alt):
 def day_ticks(dates):
     """With only two days on the chart, label those days; otherwise the axis would show hours."""
     return dict(tickvals=list(dates), tickformat="%d %b %Y") if len(dates) == 2 else {}
+
+
+def scatter_with_line(market, stock, slope, company):
+    """One dot per day, and the regression line through them."""
+    ends = [market.min(), market.max()]
+    fitted = [stock.mean() + slope * (end - market.mean()) for end in ends]  # the line always passes through the averages
+    figure = go.Figure(go.Scatter(
+        x=market * 100, y=stock * 100, mode="markers", name="One day", marker=dict(color=BLUE, size=6, opacity=0.35),
+        customdata=market.index.strftime("%d %b %Y"),
+        hovertemplate="%{customdata}<br>Nifty 50 %{x:.1f}%, " + company + " %{y:.1f}%<extra></extra>"))
+    figure.add_scatter(x=[end * 100 for end in ends], y=[value * 100 for value in fitted], mode="lines",
+                       name=f"Regression line: slope {slope:.2f} (beta)", line=dict(color=ORANGE, width=3), hoverinfo="skip")
+    figure.update_xaxes(title="Nifty 50, move in a day", ticksuffix="%")
+    figure.update_yaxes(title=f"{company}, move in a day", ticksuffix="%")
+    show(figure, 400, f"Daily moves of {company} against the Nifty 50; the regression line has a slope of {slope:.2f}")
 
 
 def line_chart(dates, lines, height=340, value_format=",.0f", unit="", alt=""):
@@ -230,7 +252,7 @@ def choose_crisis():
                            "Default: the 12 months before the stress window.")
     risk_free = st.number_input("Risk-free rate (% a year)", 0.0, 20.0, step=0.25,
                                 key=remember("risk_free", DEFAULT_RISK_FREE),
-                                help="What a very safe investment pays. Used only in the Sharpe ratio.") / 100
+                                help="What a very safe investment pays. Used only for alpha and the Sharpe ratio.") / 100
     return stress, calm, risk_free
 
 
@@ -441,8 +463,8 @@ for symbol, day in demergers.between(members, result["start"], result["end"]):
          "that reason, so that day's change is left out of the numbers and of the comparison chart.")
 warn_about(result["big_moves"])
 
-risk_tab, correlation_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
-    ["Risk", "Correlation", "Portfolio", "Backtest", *(["Crisis"] if crisis_on else [])])
+risk_tab, correlation_tab, regression_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
+    ["Risk", "Correlation", "Regression", "Portfolio", "Backtest", *(["Crisis"] if crisis_on else [])])
 
 
 def need_a_peer():
@@ -547,11 +569,41 @@ with correlation_tab:
     else:
         need_a_peer()
 
-# ---------- 5. Portfolio
+# ---------- 5. Regression
+
+with regression_tab:
+    st.header("5. The market or the industry?")
+    # Alpha counts only what was earned above the risk-free rate. The slopes and R² are the same either way.
+    daily = load_returns(company, tuple(peers), *dates, version)
+    excess = daily - risk_free / TRADING_DAYS
+    factors = pd.DataFrame({"Nifty 50": excess[store.NIFTY]})
+    alone, alone_share = regression(excess[company], factors)
+    st.markdown(explain.alpha(company, alone))
+    fits = {"Nifty 50 only": (alone, alone_share)}
+    if has_peers:
+        factors["peers"] = sector_returns(excess[members[1:]])
+        both, both_share = regression(excess[company], factors)
+        st.markdown(explain.peers_add(alone_share, both_share, both.loc["peers", "estimate"]))
+        fits["Nifty 50 and peers"] = (both, both_share)
+    scatter_with_line(daily[store.NIFTY], daily[company], alone.loc["Nifty 50", "estimate"], company)
+
+    def with_range(fit, item, show_value):
+        if item not in fit.index:
+            return "–"
+        value, low, high = (show_value(each) for each in fit.loc[item, ["estimate", "low", "high"]])
+        return f"{value} ({low} to {high})"
+
+    st.table(pd.DataFrame({name: {
+        **{f"Move for each 1% in the {factor}": with_range(fit, factor, "{:.2f}".format) for factor in factors},
+        "Alpha, a year": with_range(fit, "alpha", explain.pct),
+        "Share of moves explained (R²)": explain.pct(share, 0)} for name, (fit, share) in fits.items()}))
+    note("In brackets: the range that probably holds the true number (95%). This describes the past; it is not a forecast.")
+
+# ---------- 6. Portfolio
 
 with portfolio_tab:
     if has_peers:
-        st.header("5. What if you held them all?")
+        st.header("6. What if you held them all?")
         note("Edit the weights. They are scaled to add up to 100%.")
         left, right = st.columns([1, 2])
         with left:
@@ -576,10 +628,10 @@ with portfolio_tab:
     else:
         need_a_peer()
 
-# ---------- 6. Backtest
+# ---------- 7. Backtest
 
 with backtest_tab:
-    st.header("6. What would have happened?")
+    st.header("7. What would have happened?")
     curves = {STRATEGIES[key]: values for key, values in result["curves"].items()}
     if not has_peers:  # with one stock both strategies are the same
         curves = {company: result["curves"]["buy_and_hold"], STRATEGIES["nifty"]: result["curves"]["nifty"]}
@@ -599,11 +651,11 @@ with backtest_tab:
     if has_peers:
         note("Today's peers were chosen with hindsight, which flatters the two peer lines.")
 
-# ---------- 7. Calm and stress, only if switched on
+# ---------- 8. Calm and stress, only if switched on
 
 if crisis_on:
     with crisis_tab[0]:
-        st.header("7. Does it hold in a crisis?")
+        st.header("8. Does it hold in a crisis?")
         if "error" in windows:
             st.info(windows["error"], icon=":material/info:")
         else:
@@ -628,6 +680,8 @@ with st.expander("Method and notes", icon=":material/menu_book:"):
 - **Yearly swing:** the standard deviation of daily returns, × √{TRADING_DAYS} trading days.
 - **Beta:** how far a stock tends to move when the Nifty 50 moves 1%. Above 1 means bigger moves than the market.
   The share of its moves that the Nifty explains is the correlation squared (R²). When it is low, beta says little about one day.
+- **Regression:** the straight line that fits the daily moves best, using returns above the risk-free rate. Its slope is beta.
+  Alpha is the return that beta does not explain. The peers count as one line, the average of their returns each day.
 - **Correlation:** 1 means two stocks always move together, 0 means no link, below 0 means opposite. "Over time" looks back
   one year from each day; when it rises, mixing stocks helps less.
 - **Portfolio:** the risk removed is the average of the separate risks minus the risk of the mix.

@@ -48,6 +48,25 @@ def sector_vs_market(beta, correlation):
             f"The Nifty explains about **{pct(correlation ** 2, 0)}** of their daily moves.")
 
 
+def alpha(company, fit):
+    """Did it earn more than its beta alone would give, and could that be luck? fit: from metrics.regression."""
+    value, low, high = fit.loc["alpha", ["estimate", "low", "high"]]
+    luck = "That range includes zero, so it may be luck" if low <= 0 <= high else (
+        "That range leaves out zero, so it is unlikely to be luck alone")
+    return (f"**{company}** earned **{pct(abs(value))} a year {'more' if value >= 0 else 'less'}** than its beta alone would give "
+            f"(alpha). The likely range is {pct(low)} to {pct(high)}. {luck}.")
+
+
+def peers_add(before, after, slope):
+    """What the peers explain on top of the Nifty. before, after: R² without and with them."""
+    if after - before < 0.02:
+        return (f"Adding the peers explains almost nothing more of its daily moves (**{pct(before, 0)}** before, "
+                f"**{pct(after, 0)}** after).")
+    how = "it also moves with its industry, not only with the market" if slope > 0 else (
+        "on top of the market, it tends to move opposite to its peers")
+    return f"Adding the peers raises the share of its daily moves explained from **{pct(before, 0)}** to **{pct(after, 0)}**: {how}."
+
+
 def diversification(risk):
     if risk["benefit"] < 0.00005:  # rounds to 0.00%: all the money is in one stock, or they move in step
         return "Mixing removes no risk here: that needs money in at least two stocks that move differently."
