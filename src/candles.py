@@ -5,7 +5,7 @@ slightly from the prices used for the risk numbers. The page reads only the file
 """
 import pandas as pd
 
-from src import store
+from src import demergers, store
 
 FOLDER = store.DB_PATH.with_name("online") / "candles"
 COLUMNS = ["Open", "High", "Low", "Close"]
@@ -13,7 +13,9 @@ COLUMNS = ["Open", "High", "Low", "Close"]
 
 def load_candles(symbol):
     path = FOLDER / f"{symbol}.csv"
-    return pd.read_csv(path, index_col=0, parse_dates=True) if path.exists() else None
+    if not path.exists():
+        return None
+    return pd.read_csv(path, index_col=0, parse_dates=True).apply(demergers.apply_missed_split, symbol=symbol)
 
 
 def price_errors(candles):

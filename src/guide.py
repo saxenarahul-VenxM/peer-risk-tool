@@ -17,7 +17,8 @@ GUIDE = {
 
 **Total return.** The gain or loss over the period shown.
 
-**Correlation with the company.** How often the two move on the same days: 1 is always, 0 is no link.
+**Correlation with the company.** How closely the two move together: 1 is in step, 0 is no link, below 0 is
+opposite ways.
 
 **Peers (average of …).** One line for all the chosen peers, with equal money in each.
 """,
@@ -29,11 +30,12 @@ say how rough the ride was. They do not say whether the company is good or bad.
 - **Biggest fall:** ask yourself if you could have held on through it. About half of the Nifty 500 companies fell by more than 45%
   at some point in the past five years.
 - **Distance from the peak:** a big distance is not "cheap", and 0% is not "expensive". It only says where the price is.
-- **Beta:** above 1.2 it exaggerates the market's moves, below 0.8 it softens them.
+- **Beta:** above 1.2 it reacts strongly to the market, below 0.8 weakly. A low beta does not mean small swings: the stock
+  can still move a lot for its own reasons.
 
-*Example:* with a beta of 1.5, a day on which the Nifty falls 2% usually takes the stock down about 3%.
+*Example:* with a beta of 1.5, a stock falls about 3% on average when the Nifty falls 2%. One single day can be very different.
 
-**Yearly swing (standard deviation).** How bumpy the ride is. At 30%, a normal year ends within about 30 points above or
+**Yearly swing (standard deviation).** How bumpy the ride is. At 30%, about two years in three end within 30 points above or
 below the average year. Higher means riskier.
 
 **Biggest fall (maximum drawdown).** The loss of someone who bought at the peak and sold at the lowest point after it.
@@ -41,8 +43,8 @@ A fall of 50% needs a gain of 100% to get back.
 
 **Distance from the peak.** How far the latest price is below its highest one. 0% means it is at its peak now.
 
-**Beta to the Nifty 50.** The usual move when the Nifty moves 1%. At 1.30 it moves about 1.3%; below 1 it moves less than
-the market.
+**Beta to the Nifty 50.** The average move when the Nifty moves 1%. At 1.30 that is 1.3%, at 0.70 it is 0.7%. It measures only
+the reaction to the market; the yearly swing measures all the moves.
 
 **What the Nifty explains.** At 35%, about a third of the daily moves come with the market. The rest is the company's own
 news. When this is low, beta says little about any one day.
@@ -69,7 +71,7 @@ industry or from this company.
 **Skipped.** Peers with too few prices in these dates. They are not in any number.
 """,
     "Correlation": """
-**Interpretation.** Correlation says whether two stocks go up and down on the same days. It matters because stocks that
+**Interpretation.** Correlation says how closely two stocks go up and down together. It matters because stocks that
 fall together do not protect each other.
 
 - **Above 0.6:** they are almost the same bet. Holding both adds little safety.
@@ -79,7 +81,8 @@ fall together do not protect each other.
 
 *Example:* two private banks often fall on the same news. A bank and a medicine maker do so less often.
 
-**Each square.** How two stocks move together. 1: always the same way. 0: no link. Below 0: opposite ways.
+**Each square.** How two stocks move together. 1: in step. 0: no link. Below 0: opposite ways. It is
+not a count of days: at 0.35, two stocks go the same way on only about 6 days in 10.
 
 **Average correlation.** One number for the whole group. Above 0.6, holding several of them protects you little,
 because they fall together.
@@ -93,10 +96,11 @@ group did well or badly.
 **Interpretation.** Regression splits the stock's moves into parts: what came with the market, what came with the
 industry, and what is the company's own.
 
-- **Slope (beta):** how strongly it follows the market. 1 is the same as the market.
-- **R² (share explained):** how much of the story the market tells. For one Indian stock 10% to 30% is usual, so a low
-  number is not a mistake.
-- **Alpha:** what is left after the market's part. Trust it only if its range does not include zero.
+- **Slope (beta):** how strongly it follows the market. At 1, it moves 1% on average
+  when the Nifty moves 1%.
+- **R² (share explained):** how much of the story the market tells. For one Indian stock 10% to 20% is usual, and
+  more for the largest companies, so a low number is not a mistake.
+- **Alpha:** what is left after the market's part. If its range includes zero, do not rely on it.
 - **R² rises clearly when the peers are added:** news about the industry moves this stock too.
 
 *Example:* an alpha of 8% with a range of -5% to 21% includes zero. The stock may only have been lucky.
@@ -104,14 +108,17 @@ industry, and what is the company's own.
 **Each dot.** One day: the Nifty's move across, the stock's move up. The line through the dots has beta as its slope.
 
 **Move for each 1% in the Nifty 50, or in the peers.** With both in, each number is the move that goes with that one
-while the other stays still.
+while the other stays still. The Nifty's number usually falls when the peers are added, because the peers already carry
+part of the market's moves. It can even drop below zero, which does not mean that the stock moves against the market.
 
-**Alpha, a year.** What the stock earned beyond what its beta gives. Above zero is good, but see the range.
+**Alpha, a year.** What the stock earned beyond what its beta gives; in the second column, beyond what the Nifty and the
+peers together give. It is an average day × 252, not the return you would have earned: a stock can have an alpha above
+zero and still end below the Nifty. Dividends lift it by about 1% a year, because the Nifty here leaves them out.
 
 **The range in brackets.** The true number is probably in it (95%). If the range of alpha includes zero, it may be luck.
 
 **Share of moves explained (R²).** 0% is nothing, 100% is everything. If it rises when the peers are added, the stock
-also moves with its industry.
+also moves with its industry. A rise of less than 2 points means little: adding any line lifts it a bit.
 """,
     "Portfolio": """
 **Interpretation.** This shows why people do not put all their money in one stock. On a day when one falls, another may
@@ -171,7 +178,8 @@ METHOD = """
 - **Yearly swing:** the standard deviation of daily returns, × √252 trading days.
 - **Beta:** the covariance of the stock with the Nifty 50, divided by the variance of the Nifty. R² is the correlation squared.
 - **Regression:** least squares on daily returns above the risk-free rate. The peers count as one line, the average of
-  their returns each day. The ranges allow for wilder days (White's standard errors).
+  their returns each day. The ranges allow for wilder days (White's standard errors). Alpha is the
+  daily figure × 252.
 - **Biggest fall and distance from the peak:** the peak is the highest price in the chosen dates, not of all time, and
   dividends count as part of the price.
 - **Portfolio risk:** √(wᵀΣw), where w is the weights and Σ the covariance matrix. The benefit is the weighted average of
@@ -179,6 +187,6 @@ METHOD = """
 - **Sharpe ratio:** the average daily return above the risk-free rate, divided by the standard deviation, × √252.
 - **Peers line in the price chart:** the average daily return of the chosen peers. A company joins on the first day it has a price.
 - **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
-- **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
-  corrected for splits only. Saved prices for comparisons begin in 2019.
+- **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. The price
+  jump on the day of a known demerger is left out. Candles are corrected for splits only. Saved prices for comparisons begin in 2019.
 """

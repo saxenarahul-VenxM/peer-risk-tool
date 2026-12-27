@@ -140,7 +140,7 @@ def test_only_companies_with_results_can_be_opened(app):
 def test_online_copy_without_stored_results_shows_the_same_page(app):
     app.run()
     before, table = text(app), app.dataframe[0].value
-    store.write_rows("INSERT INTO index_members VALUES (?)", [("POLYCAB",), ("KEI",)])
+    store.write_rows("INSERT INTO index_members VALUES (?)", [("POLYCAB",), ("KEI",), ("NOPRICES",)])
     store.write_rows("DELETE FROM group_metrics WHERE company <> ?", [("",)])
     st.cache_data.clear()
     app.run()

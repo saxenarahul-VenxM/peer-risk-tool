@@ -74,7 +74,8 @@ def load_universe(version):
 def load_companies(version):
     """Companies with stored results. The online copy stores none, and lists its Nifty 500 companies instead."""
     stored = store.read_table("SELECT company FROM group_metrics ORDER BY company")["company"].tolist()
-    return stored or store.read_table("SELECT symbol FROM index_members ORDER BY symbol")["symbol"].tolist()
+    return stored or store.read_table("SELECT symbol FROM index_members WHERE symbol IN (SELECT symbol FROM prices) "
+                                      "ORDER BY symbol")["symbol"].tolist()
 
 
 @st.cache_data
@@ -488,7 +489,7 @@ else:
         note(f"Prices since {explain.long_date(first)}, the first day Yahoo has."
              f"{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
              f"{' Green: the price rose. Red: it fell.' if kind == 'Candles' else ''}"
-             f"{''.join(f' The fall on {explain.long_date(date.fromisoformat(day))} is a demerger.' for _, day in split_off)}"
+             f"{''.join(f' The jump on {explain.long_date(date.fromisoformat(day))} is a demerger.' for _, day in split_off)}"
              f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
 
 # ---------- Results: stored ones for the suggested peers, a small recalculation for anything else
@@ -541,7 +542,7 @@ main_numbers = [
      "From a peak to the lowest price after it, in these dates."),
     ("Distance from the peak", explain.pct(me["from_peak"]), "The latest price against the highest one in these dates."),
     ("Beta to the Nifty 50", f"{me['beta']:.2f}",
-     f"Its usual move, in %, when the Nifty moves 1%. The Nifty explains about {explain.pct(me['r_squared'], 0)} "
+     f"Its average move, in %, when the Nifty moves 1%. The Nifty explains about {explain.pct(me['r_squared'], 0)} "
      "of its daily moves.")]
 row = cards(4)
 for main_number in main_numbers:
@@ -553,8 +554,8 @@ if result["suspended"]:
     warnings.insert(0, f"{company} has no prices between {result['suspended'][0]} and {result['suspended'][1]}, probably because "
                        f"trading was suspended. Everything {'except the Crisis tab ' if crisis_on else 'below '}uses only the dates after that.")
 split_offs = [
-    f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). Its price fell for "
-    "that reason, so that day's change is left out of the numbers and of the comparison chart."
+    f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). The price jump that day "
+    "is not a gain or a loss, so it is left out of the numbers and of the comparison chart."
     for symbol, day in demergers.between(members, result["start"], result["end"])]
 warn_about(warnings)
 for split_off_text in split_offs:
@@ -672,6 +673,12 @@ with correlation_tab:
 
 # ---------- 5. Regression
 
+REGRESSION_NOTE = (
+    "In brackets: the range that probably holds the true number (95%). Alpha is an average day × 252, not the return you "
+    "would have earned. Dividends count for the stock but not for the Nifty, which lifts alpha by about 1% a year."
+    + (" In the second column, each number is what is left when the other one stays still, so the Nifty's number can even fall "
+       "below zero when the peers already carry the market's moves." if has_peers else ""))
+
 with regression_tab:
     st.header("5. The market or the industry?")
     # Alpha counts only what was earned above the risk-free rate. The slopes and R² are the same either way.
@@ -701,7 +708,7 @@ with regression_tab:
         "Alpha, a year": with_range(fit, "alpha", explain.pct),
         "Share of moves explained (R²)": explain.pct(share, 0)} for name, (fit, share) in fits.items()})
     st.table(regression_table)
-    note("In brackets: the range that probably holds the true number (95%). This describes the past; it is not a forecast.")
+    note(REGRESSION_NOTE)
 
 # ---------- 6. Portfolio
 
@@ -848,7 +855,7 @@ def research():
     blocks += [("heading", "5. The market or the industry?"), *(("text", text) for text in regression_texts),
                ("dots", (daily[store.NIFTY], daily[company], alone.loc["Nifty 50", "estimate"], company, TEAL, GREY)),
                ("table", named(regression_table, "")),
-               ("note", "In brackets: the range that probably holds the true number (95%).")]
+               ("note", REGRESSION_NOTE)]
 
     if risk:
         share = values / values.sum()

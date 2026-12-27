@@ -144,3 +144,9 @@ def test_regression_sentences():
     assert "from **10%** to **21%**" in explain.peers_add(0.10, 0.21, 0.4) and "industry" in explain.peers_add(0.10, 0.21, 0.4)
     assert "opposite" in explain.peers_add(0.10, 0.21, -0.4)
     assert "almost nothing" in explain.peers_add(0.50, 0.505, 0.1)
+
+
+def test_beta_is_not_described_as_the_size_of_the_swings():
+    low, opposite = explain.sector_vs_market(0.47, 0.36), explain.sector_vs_market(-0.2, -0.1)
+    assert "less than the market" not in low and "0.47%" in low and "same way" in low and "**13%**" in low
+    assert "0.20%" in opposite and "opposite way" in opposite

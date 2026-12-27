@@ -43,8 +43,9 @@ def sector_effect(average):
 
 
 def sector_vs_market(beta, correlation):
-    size = "more than" if beta > 1.05 else "less than" if beta < 0.95 else "about as much as"
-    return (f"The peers have a beta of **{beta:.2f}**: they move {size} the market. "
+    # Beta is only the reaction to the Nifty. A group with a low beta can still swing more than the Nifty does.
+    way = "the same way" if beta >= 0 else "the opposite way"
+    return (f"The peers have a beta of **{beta:.2f}**: when the Nifty moves 1%, they move {abs(beta):.2f}% {way} on average. "
             f"The Nifty explains about **{pct(correlation ** 2, 0)}** of their daily moves.")
 
 

@@ -51,13 +51,13 @@ Run the tests with:
 
 **Standard deviation.** The size of a normal daily swing. Multiplied by √252 (the trading days in a year), it becomes a yearly figure. A higher number means a bumpier ride.
 
-**Beta.** How far a stock tends to move when the Nifty 50 moves 1%. It is the covariance of the stock with the Nifty, divided by the variance of the Nifty. **R²**, the correlation squared, says how much of the stock's daily movement the Nifty explains; when it is low, beta says little about any one day.
+**Beta.** How far a stock moves on average when the Nifty 50 moves 1%. It is not the size of its swings: a stock with a low beta can still swing a lot. It is the covariance of the stock with the Nifty, divided by the variance of the Nifty. **R²**, the correlation squared, says how much of the stock's daily movement the Nifty explains; when it is low, beta says little about any one day.
 
-**Regression.** Each day is a dot: the Nifty's move across, the stock's move up. The straight line that fits the dots best has beta as its slope. **Alpha** is the yearly return, above the risk-free rate, that beta does not explain. A second regression adds the average return of the peers, which shows whether the stock follows its industry on top of the market. Each number comes with a 95% range (White's standard errors, which allow for wilder days). If the range of alpha includes zero, it may be luck.
+**Regression.** Each day is a dot: the Nifty's move across, the stock's move up. The straight line that fits the dots best has beta as its slope. **Alpha** is the return above the risk-free rate that beta does not explain: the average day × 252, not compounded. A second regression adds the average return of the peers, which shows whether the stock follows its industry on top of the market. Each number comes with a 95% range (White's standard errors, which allow for wilder days). If the range of alpha includes zero, it may be luck.
 
 **Biggest fall and distance from the peak.** The worst fall from a high to a later low, and how far the latest price is below the highest one. Both use only the chosen dates, with dividends added back.
 
-**Correlation.** Whether two stocks move together: 1 is always, 0 is no link, −1 is opposite.
+**Correlation.** How closely two stocks move together: 1 is in step, 0 is no link, −1 is opposite.
 
 **Covariance.** Correlation with the size of the swings included. The portfolio formula needs it.
 
@@ -101,11 +101,11 @@ A few companies start with no suggestions because neither source has an NSE peer
 - A peer's short gap is filled with its last known price, for up to 3 trading days. Every fill is logged and shown.
 - A peer is skipped, with the reason shown, if it has a longer gap if its prices start after the first 10% of the period, or if its price never moves.
 - When Yahoo repeats an old price with zero volume during a suspension, that price is dropped.
-- When Yahoo records a split but forgets to apply it to older prices, it is applied.
+- When Yahoo records a split but forgets to apply it to older prices, it is applied. Two cases that Yahoo half applied, CGCL and CONCOR, are listed in `src/demergers.py`.
 
 ## Limitations
 
-- **Demergers are left out by hand.** Yahoo does not adjust for them. For 24 companies, among them Tata Motors PV and Vedanta, `src/demergers.py` lists the day; that day's change counts as zero, so the part of the business that left is not counted as a loss. Only one-day falls above 35% were checked, against StockScans' corporate events, so smaller demergers are still counted as falls, and new ones must be added to the list. Candles still show the fall.
+- **Demergers are left out by hand.** Yahoo does not adjust for them, or gets it wrong. For 31 companies, among them Tata Motors PV, Vedanta and ITC, `src/demergers.py` lists the day; that day's change counts as zero, so the part of the business that left is not counted as a loss. All one-day falls above 35% were checked, against StockScans' corporate events, but not all smaller ones, so a few small demergers may still count as falls, and new ones must be added to the list. Candles still show the jump.
 - **Some price jumps are data errors.** The dashboard warns about any other move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. A few are real, such as Yes Bank in March 2020.
 - **The Nifty line leaves out dividends,** while the stocks include them. This favours the stocks slightly.
 - **Nine sector indices are missing.** Yahoo has almost no history for Nifty Media, Private Bank, Healthcare, Consumer Durables, Oil & Gas, Commodities, Services, Midcap 100 and Smallcap 100. Sixteen others are included.
@@ -188,7 +188,7 @@ On Streamlit Community Cloud, choose this repository and `app.py`.
 | `src/portfolio.py` | Portfolio risk and diversification |
 | `src/regimes.py` | Calm versus stress, rolling correlation |
 | `src/backtest.py` | The three strategies |
-| `src/demergers.py` | The list of demergers, whose price falls are left out |
+| `src/demergers.py` | The list of demergers and missed splits, whose price jumps are left out |
 | `src/clean.py` | Lines up dates, fills short gaps, skips unusable peers |
 | `src/explain.py` | The sentences that explain the numbers |
 | `src/precompute.py` | Works out and stores every result |
