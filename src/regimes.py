@@ -14,7 +14,7 @@ MIN_DAYS = 20  # fewer daily returns than this say very little
 def compare(raw, company, peers, calm=CALM, stress=STRESS):
     """Correlation matrix in each window, using only stocks that have prices in both."""
     if not peers:
-        return {"error": "Add at least one peer beside the price chart to compare the two windows."}
+        return {"error": "Switch on “Compare with peers” above the price chart and add at least one peer to compare the two windows."}
     windows, skipped = {}, {}
     for name, (start, end) in {"calm": calm, "stress": stress}.items():
         prices, left_out, _ = clean_prices(raw, company, peers, start, end)

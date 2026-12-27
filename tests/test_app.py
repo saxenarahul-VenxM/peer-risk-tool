@@ -39,6 +39,7 @@ def app(tmp_path, monkeypatch):
     page = AppTest.from_file("../app.py", default_timeout=60)
     page.session_state["opened"] = True  # skip the landing page
     page.session_state["company"] = "POLYCAB"
+    page.session_state["peers_on"] = True  # off for a new visitor; most tests need the peers
     return page
 
 
@@ -167,6 +168,28 @@ def test_landing_page_choices_are_kept_on_the_next_page_and_back(app):
     assert app.sidebar.number_input[0].value == 5.0 and "2024-01-01 to 2026-06-30" in text(app)
     button(app, "Start page").click().run()
     assert len(app.tabs) == 0 and app.selectbox[0].value == "KEI" and app.multiselect[0].value == ["ALONE"]
+
+
+def peers_switch(app):
+    return next(item for item in app.toggle if "peers" in item.label)
+
+
+def test_peers_are_off_until_switched_on(app):
+    del app.session_state["peers_on"]
+    app.session_state["opened"] = False
+    app.run()
+    app.selectbox[0].set_value("KEI").run()
+    assert peers_switch(app).value is False and len(app.multiselect) == 0
+    button(app, "Analyse").click().run()
+    assert not app.exception and len(app.main.multiselect) == 1  # only the box for the indices
+    assert "Peers (average" not in str(app.dataframe) and "No peers are chosen" in text(app)
+    peers_switch(app).set_value(True).run()  # the results page has the same switch
+    assert not app.exception and "POLYCAB" in app.main.multiselect[1].value
+    button(app, "Start page").click().run()
+    assert peers_switch(app).value is True and "POLYCAB" in app.multiselect[0].value
+    peers_switch(app).set_value(False).run()
+    button(app, "Analyse").click().run()
+    assert not app.exception and len(app.main.multiselect) == 1
 
 
 def test_landing_page_starts_with_no_company(app):

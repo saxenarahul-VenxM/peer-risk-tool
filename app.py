@@ -44,7 +44,7 @@ st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", la
                    initial_sidebar_state="collapsed")
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
 # the method notes at the bottom of the sidebar, a large company name on a band with a picture,
-# the download button beside the menu, and the colours of the chosen peers and indices.
+# the peers switch after its text, the download button beside the menu, and the colours of the chosen peers and indices.
 PICTURE = b64encode((Path(__file__).parent / "src" / "banner.svg").read_bytes()).decode()
 st.html("""<style>
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
@@ -57,6 +57,7 @@ st.html("""<style>
     .st-key-banner_results h1 {font-size: 1.1rem; font-weight: 400; padding: 0}
     .st-key-banner_results h2 {font-size: clamp(1.8rem, 3.4vw, 2.8rem); line-height: 1.15}
     @media (max-width: 800px) {[class*="st-key-banner"] {padding: 1rem 1rem 8.5rem; background-size: auto 7.5rem; background-position: right 50% bottom}}
+    .st-key-peers_switch label {flex-direction: row-reverse; gap: 0.5rem}
     .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
     [data-testid="stMultiSelect"] [data-tag] {background-color: #945708}
     [data-testid="stMultiSelect"] [data-tag][aria-label^="Nifty"] {background-color: #6e635a}
@@ -303,6 +304,12 @@ def choose_company():
                         help=f"Type a name or symbol. {len(companies):,} NSE companies are here.")
 
 
+def switch_peers():
+    with st.container(horizontal=True, horizontal_alignment="right", key="peers_switch"):
+        return st.toggle("Compare with peers", key=remember("peers_on", False),
+                         help="Adds companies of the same industry and similar size. Off: only the Nifty is compared.")
+
+
 def choose_peers(company, place=st, wrap=True):
     suggested, _ = suggest_peers(company, lambda symbol: load_saved_peers(symbol, version), universe)
     suggested = [s for s in suggested if s in names]
@@ -355,7 +362,8 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
     with st.container(border=True):
         company = choose_company()
         if company:
-            choose_peers(company)
+            if switch_peers():
+                choose_peers(company)
             choose_the_rest()
         st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:", width="stretch",
                   on_click=open_page, args=[True])
@@ -450,8 +458,9 @@ def compare_chart(others, peers, start):
 
 key_place = st.empty()
 st.header("Price")
+peers_on = switch_peers()
 row = st.columns(2)
-peers = choose_peers(company, row[1], wrap=False)  # a change here changes the whole page
+peers = choose_peers(company, row[1], wrap=False) if peers_on else []  # a change here changes the whole page
 with key_place:
     colour_key()
 others = row[0].multiselect(
@@ -567,7 +576,7 @@ risk_tab, correlation_tab, regression_tab, portfolio_tab, backtest_tab, *crisis_
 
 
 def need_a_peer():
-    st.info("Add at least one peer beside the price chart to see this. It needs a peer with prices for these dates.",
+    st.info("Switch on “Compare with peers” above the price chart to see this. It needs at least one peer with prices for these dates.",
             icon=":material/info:")
 
 
@@ -580,7 +589,7 @@ with risk_tab:
     yahoo_cap = universe.set_index("symbol")["market_cap_cr"]
 
     if not peers:
-        st.info("No peers chosen. Add companies beside the price chart to compare.", icon=":material/info:")
+        st.info("No peers chosen. Switch on “Compare with peers” above the price chart to add them.", icon=":material/info:")
 
     rows = []
     for item in [company, *(peer for peer in peers if peer not in skipped)]:

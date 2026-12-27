@@ -179,7 +179,7 @@ def test_a_price_that_never_moves_gives_a_reason_not_a_crash(raw):
 
 
 def test_crisis_message_when_no_peer_is_chosen(raw):
-    assert "Add at least one peer" in regimes.compare(raw, "CO", [])["error"]
+    assert "add at least one peer" in regimes.compare(raw, "CO", [])["error"]
 
 
 def test_refused_downloads_are_reported(tmp_path, monkeypatch):
