@@ -35,14 +35,14 @@ Run the tests with:
 
 ## The two pages
 
-1. **Start page.** Choose a company. Its suggested peers, the dates, the optional crisis comparison and the risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
-2. **Results.** What the company does, then its price beside the Nifty 50 and an index of its peers (or on its own, as candles or a line), then the risk panels. "Method and notes" at the bottom explains each number once.
+1. **Start page.** Choose a company. Its suggested peers, the dates, the optional crisis comparison and the risk-free rate then appear; change them if you like and press Analyse. On the next page the peers are beside the price chart, and changing them there changes the whole page. The other inputs are in the sidebar, which starts closed: open it with the arrows at the top left.
+2. **Results.** What the company does, then its price beside the Nifty 50, the Nifty 500 and its peers (or on its own, as candles or a line), then the risk panels. "Method and notes" at the bottom explains each number once.
 
 **The price chart** opens on the last year. "Max" starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
 
-**Compare** the company with up to three indices or peers, and with an index of your own. All lines then start at 100 on the first day they all have a price, 2019 at the earliest.
+**Compare** the company with up to three indices or peers, and with the average of its peers. It opens with the Nifty 50, the Nifty 500 and the peers. All lines then start at 100 on the first day they all have a price, 2019 at the earliest.
 
-**Your own index** starts with the peers you chose, and you can change it. It holds an equal weight in each company you pick, reset every day. A company joins on the first day it has a return.
+**The peers line** holds an equal weight in each peer, reset every day. A company joins on the first day it has a return.
 
 ## The method in plain English
 
@@ -89,7 +89,7 @@ Everything is stored in one SQLite file, `data/peer_risk.db`. **The dashboard on
 
 From these lists, only companies of a similar size are suggested: from a tenth to ten times the market cap. If fewer than three are left, the three nearest in size are suggested instead. You can still add the others yourself.
 
-A few companies start with no suggestions because neither source has an NSE peer for them. IndiGo is one: no other airline is on NSE's main list. Add peers yourself in the sidebar.
+A few companies start with no suggestions because neither source has an NSE peer for them. IndiGo is one: no other airline is on NSE's main list. Add peers yourself.
 
 ### How the prices are cleaned
 
@@ -107,7 +107,7 @@ A few companies start with no suggestions because neither source has an NSE peer
 - **Nine sector indices are missing.** Yahoo has almost no history for Nifty Media, Private Bank, Healthcare, Consumer Durables, Oil & Gas, Commodities, Services, Midcap 100 and Smallcap 100. Sixteen others are included.
 - **Clear price mistakes are left out of the price chart:** days when the price jumps over 40% and is back the next day. The page says how many.
 - **Candles cover the Nifty 500 only.** Other companies get a line of closing prices since 2019.
-- **An own index also uses hindsight,** because you pick its companies knowing how they did.
+- **The peers line also uses hindsight,** because the peers are chosen knowing how they did.
 - **The company overviews were written once,** in December 2026 and in our own words from Yahoo's company profiles, for the Nifty 500 (`src/about.csv`). They do not update themselves, so figures such as plant capacity get old.
 - **The backtest uses hindsight.** Today's peers are the companies that survived. Those that failed or were delisted are missing, so the results look better than a real investor's would have.
 - **Costs and taxes are ignored.**
@@ -176,7 +176,7 @@ On Streamlit Community Cloud, choose this repository and `app.py`.
 | `app.py` | The dashboard |
 | `src/metrics.py` | Returns, standard deviation, beta, correlation |
 | `src/sector.py` | The peers as one line |
-| `src/compare.py` | The company beside peers, indices or your own index |
+| `src/compare.py` | The company beside its peers and indices |
 | `src/indices.py` | The list of Nifty indices |
 | `src/candles.py`, `src/fetch_candles.py` | Read and download the candles |
 | `src/portfolio.py` | Portfolio risk and diversification |

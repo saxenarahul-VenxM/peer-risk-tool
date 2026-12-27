@@ -140,7 +140,7 @@ def warn_about(moves):
 
 
 def remember(key, default):
-    """Keep an input's value when it moves between the landing page and the sidebar."""
+    """Keep an input's value when it moves between the landing page and the results page."""
     st.session_state[key] = st.session_state.get(key, default)
     return key
 
@@ -186,7 +186,7 @@ def label(symbol):
     return INDICES.get(symbol) or f"{symbol} · {names.get(symbol, symbol)}"
 
 
-# ---------- Inputs: the same ones on the landing page and in the sidebar of the results page
+# ---------- Inputs: on the landing page, and again on the results page (peers beside the chart, the rest in the sidebar)
 
 def choose_company():
     return st.selectbox("Company", companies, index=None, format_func=label, filter_mode="contains",
@@ -194,12 +194,12 @@ def choose_company():
                         help=f"Type a name or symbol. {len(companies):,} NSE companies are here.")
 
 
-def choose_peers(company):
+def choose_peers(company, place=st, wrap=True):
     suggested, _ = suggest_peers(company, load_saved_peers(company, version), universe)
-    chosen = st.multiselect(
+    chosen = place.multiselect(
         "Peers", [s for s in symbols if s != company], format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", [s for s in suggested if s in names]),
-        wrap=True, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
+        wrap=wrap, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
         help="Suggested peers are a tenth to ten times the company's size, or the three nearest if few are. Type to search and click to add; press × to remove.")
     return tidy_selection(company, chosen)
 
@@ -224,11 +224,10 @@ def choose_crisis():
     return stress, calm, risk_free
 
 
-def choose_the_rest(company):
-    peers = choose_peers(company)
+def choose_the_rest():
     dates = choose_dates()
     with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:"):
-        return peers, dates, *choose_crisis()
+        return dates, *choose_crisis()
 
 
 # ---------- Page 1: the landing page
@@ -241,7 +240,8 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
     with st.container(border=True):
         company = choose_company()
         if company:
-            choose_the_rest(company)
+            choose_peers(company)
+            choose_the_rest()
         st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:", width="stretch",
                   on_click=open_page, args=[True])
     st.caption(f"Latest price: {last_price}. {DISCLAIMER}")
@@ -253,7 +253,7 @@ with st.sidebar:
     st.button("Start page", icon=":material/arrow_back:", on_click=open_page, args=[False])
     st.header("Choose what to compare")
     company = choose_company()
-    peers, dates, stress, calm, risk_free = choose_the_rest(company)
+    dates, stress, calm, risk_free = choose_the_rest()
 crisis_on = stress is not None
 saved_peers = load_saved_peers(company, version)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
@@ -264,7 +264,7 @@ for line in explain.about(load_about().get(company), facts["industry"], facts["m
     st.markdown(line)
 
 
-# ---------- Price since listing, and comparison with peers, indices or an own index
+# ---------- Price since listing, and comparison with peers and indices
 
 def price_chart(history, kind):
     """One company's own price, as candles or as a line."""
@@ -288,16 +288,16 @@ def one_day_caption(closes):
                "Only one price a day is saved, so moves within a day are not shown.")
 
 
-def compare_chart(others, own, start):
+def compare_chart(others, peers, start):
     """The company and the chosen lines, all starting at 100."""
-    prices = load_prices(tuple(s for s in dict.fromkeys([company, *others, *own]) if s != store.NIFTY), version)
+    prices = load_prices(tuple(s for s in dict.fromkeys([company, *others, *peers]) if s != store.NIFTY), version)
     gap = last_long_gap(prices, company, start, last_price)
     prices = prices.loc[gap[1] if gap else start:]
     lines = pd.DataFrame({company: prices.get(company)})
     for symbol in others:
         lines[INDICES.get(symbol, symbol)] = prices.get(symbol)
-    if own:
-        lines[f"My index ({len(own)} companies)"] = compare.own_index(prices[[s for s in own if s in prices]])
+    if priced := [peer for peer in peers if peer in prices and prices[peer].notna().any()]:
+        lines[f"Peers (average of {len(priced)})"] = compare.peer_index(prices[priced])
     lines = lines.astype(float).dropna()
     one_day = period == "1D"
     lines = compare.from_100(lines.tail(2) if one_day else lines)
@@ -323,25 +323,19 @@ def compare_chart(others, own, start):
 
 
 st.header("Price")
-industry = universe[(universe["industry"] == facts["industry"]) & universe["industry"].notna()]
-industry = industry.sort_values("market_cap_cr", ascending=False)["symbol"]
 row = st.columns(2)
+peers = choose_peers(company, row[1], wrap=False)  # a change here changes the whole page
 others = row[0].multiselect(
     "Compare with an index or a peer", [*INDICES, *peers], format_func=label, max_selections=3, key=f"compare_{company}",
-    default=[store.NIFTY],
+    default=[store.NIFTY, "^CRSLDX"],  # Nifty 50 and Nifty 500
     placeholder="Nifty 50, Nifty Bank, a peer…", select_all=False, filter_mode="contains",
-    help="Up to three. Peers are the ones chosen in the sidebar.")
-own = row[1].multiselect(
-    "Build my own index", tidy_selection(company, [*peers, *industry]), format_func=label,
-    default=peers, key=f"own_{company}_{'_'.join(peers)}",  # a new choice of peers fills it again
-    placeholder="Companies from the same industry", select_all=False, filter_mode="contains",
-    help="Starts with the peers you chose. Equal weight in each company, every day. A company joins on the first day it has a price.")
+    help="Up to three. Peers are the ones chosen in the box beside this.")
 row = st.columns(2)
 period = row[0].segmented_control("Period", list(PERIODS), default="1Y", required=True, key="period")
 start = str((pd.Timestamp(last_price) - pd.DateOffset(**PERIODS[period])).date())
 kind = row[1].segmented_control("Show as", ["Compare", "Candles", "Line"], default="Compare", required=True, key="kind")
-if kind == "Compare" and (others or own):
-    compare_chart(others, own, start)
+if kind == "Compare" and (others or peers):
+    compare_chart(others, peers, start)
 elif kind == "Compare":
     st.info("Choose an index or a company above to compare with, or show the price as candles or a line.", icon=":material/info:")
 else:
@@ -431,7 +425,7 @@ risk_tab, correlation_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
 
 
 def need_a_peer():
-    st.info("Add at least one peer in the sidebar to see this. It needs a peer with prices for these dates.",
+    st.info("Add at least one peer beside the price chart to see this. It needs a peer with prices for these dates.",
             icon=":material/info:")
 
 
@@ -444,7 +438,7 @@ with risk_tab:
     yahoo_cap = universe.set_index("symbol")["market_cap_cr"]
 
     if not peers:
-        st.info("No peers chosen. Add companies in the sidebar to compare.", icon=":material/info:")
+        st.info("No peers chosen. Add companies beside the price chart to compare.", icon=":material/info:")
 
     rows = []
     for item in [company, *(peer for peer in peers if peer not in skipped)]:
@@ -616,6 +610,7 @@ with st.expander("Method and notes", icon=":material/menu_book:"):
 - **Biggest fall (maximum drawdown):** the worst fall from a peak. The peak is the highest price in the chosen dates, not
   of all time, and dividends count as part of the price.
 - **Sharpe ratio:** return above the risk-free rate for each unit of risk. Below zero means the risk-free rate did better.
+- **Peers line in the price chart:** the average daily return of the chosen peers. A company joins on the first day it has a price.
 - **Backtest:** costs and taxes are ignored. Companies that failed along the way are missing.
 - **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
   corrected for splits only. Saved prices for comparisons begin in 2019.

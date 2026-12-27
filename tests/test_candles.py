@@ -1,4 +1,4 @@
-"""Candle files, comparison lines and the own index."""
+"""Candle files, comparison lines and the peers line."""
 from pathlib import Path
 
 import numpy as np
@@ -78,14 +78,14 @@ def test_indices_keep_their_own_yahoo_name():
     assert fetch_prices.yahoo_symbol("POLYCAB") == "POLYCAB.NS"
 
 
-def test_own_index_is_the_equal_weight_average():
+def test_peer_index_is_the_equal_weight_average():
     prices = pd.DataFrame({"A": [100, 110, 110], "B": [50, 50, 60.0]}, index=DAYS[:3])
-    assert compare.own_index(prices).tolist() == pytest.approx([100, 105, 105 * 1.1])
+    assert compare.peer_index(prices).tolist() == pytest.approx([100, 105, 105 * 1.1])
 
 
-def test_a_company_joins_the_own_index_when_it_has_prices():
+def test_a_company_joins_the_peer_index_when_it_has_prices():
     prices = pd.DataFrame({"A": [100, 110, 121], "NEW": [np.nan, 50, 60.0]}, index=DAYS[:3])
-    assert compare.own_index(prices).tolist() == pytest.approx([100, 110, 110 * 1.15])
+    assert compare.peer_index(prices).tolist() == pytest.approx([100, 110, 110 * 1.15])
 
 
 def test_lines_start_at_100_on_the_first_shared_day():
@@ -119,14 +119,14 @@ def test_every_overview_says_more_than_one_thing():
 
 
 def test_comparison_sentence():
-    table = pd.DataFrame({"total_return": [0.5, 0.2, 0.9]}, index=["CO", "Nifty 50", "My index"])
-    assert explain.comparison(table, "CO") == "**CO** returned 50.0%: more than Nifty 50 (20.0%), less than My index (90.0%)."
+    table = pd.DataFrame({"total_return": [0.5, 0.2, 0.9]}, index=["CO", "Nifty 50", "Peers"])
+    assert explain.comparison(table, "CO") == "**CO** returned 50.0%: more than Nifty 50 (20.0%), less than Peers (90.0%)."
 
 
-def test_own_index_keeps_the_move_across_a_missing_day():
+def test_peer_index_keeps_the_move_across_a_missing_day():
     days = pd.bdate_range("2025-03-17", periods=3)
     prices = pd.DataFrame({"A": [100, None, 110.0], "B": [50, None, 55.0]}, index=days)
-    assert compare.own_index(prices).iloc[-1] == pytest.approx(110)
+    assert compare.peer_index(prices).iloc[-1] == pytest.approx(110)
 
 
 def test_one_day_price_errors_are_found_but_real_jumps_are_not():

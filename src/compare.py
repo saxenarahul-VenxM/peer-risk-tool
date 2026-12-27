@@ -1,11 +1,11 @@
-"""Put a company beside peers, indices or an index of your own. Every line starts at 100."""
+"""Put a company beside its peers and indices. Every line starts at 100."""
 import pandas as pd
 
 from src.metrics import daily_returns
 from src.sector import sector_returns, to_index
 
 
-def own_index(prices):
+def peer_index(prices):
     """Equal weight in every company, every day. A company joins on the first day it has a return."""
     # A missing day repeats the last price, so the move over it is counted on the next day instead of lost.
     returns = sector_returns(daily_returns(prices.ffill())).fillna(0)

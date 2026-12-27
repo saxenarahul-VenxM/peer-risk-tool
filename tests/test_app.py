@@ -27,6 +27,7 @@ def app(tmp_path, monkeypatch):
     prices = 100 * np.exp(moves.cumsum(axis=0))
     rows = [(symbol, day, prices[i, j]) for j, symbol in enumerate([*symbols, NIFTY])
             for i, day in enumerate(dates) if symbol != "LATE" or day > "2025-06-01"]
+    rows += [("^CRSLDX", day, price) for symbol, day, price in rows if symbol == NIFTY]
     store.write_rows("INSERT INTO prices VALUES (?, ?, ?)", rows)
     monkeypatch.setattr(precompute, "ProcessPoolExecutor", ThreadPoolExecutor)  # four companies do not need a process per core
     precompute.precompute_all()
@@ -44,7 +45,7 @@ def text(app):
 def test_default_page_uses_stored_results(app, monkeypatch):
     app.run()
     assert not app.exception
-    assert app.sidebar.multiselect[0].value == ["KEI", "LATE"]
+    assert app.main.multiselect[1].value == ["KEI", "LATE"]
     assert app.header[0].value == "POLYCAB Limited" and app.session_state["period"] == "1Y"
     assert len(app.header) == 10  # the company, price, risk, six panels and the sidebar heading; the crisis panel is off
     assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
@@ -62,7 +63,7 @@ def test_page_opens_with_the_answer_and_tabs(app):
 
 def test_tabs_that_need_a_peer_say_so(app):
     app.run()
-    app.sidebar.multiselect[0].set_value([]).run()
+    app.main.multiselect[1].set_value([]).run()
     assert not app.exception
     assert len(app.tabs) == 4
     for tab in app.tabs[1:3]:
@@ -71,19 +72,19 @@ def test_tabs_that_need_a_peer_say_so(app):
 
 def test_peers_can_be_removed_and_added(app):
     app.run()
-    app.sidebar.multiselect[0].set_value(["ALONE"]).run()
+    app.main.multiselect[1].set_value(["ALONE"]).run()
     assert not app.exception
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
     assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Beta", "Biggest fall", "From peak"]
-    app.sidebar.multiselect[0].set_value([]).run()
+    app.main.multiselect[1].set_value([]).run()
     assert not app.exception and "No peers chosen" in text(app)
 
 
 def test_other_company_dates_and_rate(app):
     app.run()
     app.sidebar.selectbox[0].set_value("ALONE").run()
-    assert not app.exception and app.sidebar.multiselect[0].value == []
+    assert not app.exception and app.main.multiselect[1].value == []
     app.sidebar.selectbox[0].set_value("LATE").run()
     app.sidebar.toggle[0].set_value(True).run()
     assert not app.exception and "may not have been listed yet" in text(app)
@@ -126,7 +127,7 @@ def test_only_companies_with_results_can_be_opened(app):
     store.write_rows("DELETE FROM group_metrics WHERE company = ?", [("ALONE",)])  # as in the small online copy
     app.run()
     assert "ALONE" not in {option.split(" · ")[0] for option in app.sidebar.selectbox[0].options}
-    assert "ALONE" in {option.split(" · ")[0] for option in app.sidebar.multiselect[0].options}  # still can be added as a peer
+    assert "ALONE" in {option.split(" · ")[0] for option in app.main.multiselect[1].options}  # still can be added as a peer
 
 
 def test_online_copy_without_stored_results_shows_the_same_page(app):
@@ -154,7 +155,7 @@ def test_landing_page_choices_are_kept_on_the_next_page_and_back(app):
     app.number_input[0].set_value(5.0).run()
     button(app, "Analyse").click().run()
     assert not app.exception and len(app.tabs) == 4
-    assert app.sidebar.selectbox[0].value == "KEI" and app.sidebar.multiselect[0].value == ["ALONE"]
+    assert app.sidebar.selectbox[0].value == "KEI" and app.main.multiselect[1].value == ["ALONE"]
     assert app.sidebar.number_input[0].value == 5.0 and "2024-01-01 to 2026-06-30" in text(app)
     button(app, "Start page").click().run()
     assert len(app.tabs) == 0 and app.selectbox[0].value == "KEI" and app.multiselect[0].value == ["ALONE"]
@@ -183,7 +184,7 @@ def test_price_chart_and_comparison(app):
     candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0}, index=days))
     app.run()
     assert not app.exception
-    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "My index (2 companies)"]  # chosen for you
+    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 2)"]  # chosen for you
     app.session_state["kind"] = "Candles"
     app.session_state["period"] = "Max"
     app.run()
@@ -191,7 +192,7 @@ def test_price_chart_and_comparison(app):
     app.session_state["kind"] = "Compare"
     app.main.multiselect[0].set_value([NIFTY, "KEI"]).run()
     assert not app.exception
-    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI", "My index (2 companies)"]
+    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI", "Peers (average of 2)"]
 
 
 def test_a_company_without_candles_still_has_a_line(app):
@@ -224,7 +225,7 @@ def test_one_press_brings_in_every_company_that_can_be_compared(app):
     store.write_rows("INSERT INTO prices VALUES (?, ?, ?)",
                      [("TINY", day, 100 + i % 7) for i, day in enumerate(days) if day > "2026-12-01"])
     app.run()
-    app.sidebar.multiselect[0].set_value(["KEI", "LATE", "ALONE", "TINY"]).run()
+    app.main.multiselect[1].set_value(["KEI", "LATE", "ALONE", "TINY"]).run()
     assert not any("Back to" in item.label for item in app.button)
     assert "too new" in text(app) and "TINY Limited" in text(app)
     button(app, "Start the dates from 1 January 2026").click().run()
@@ -265,14 +266,30 @@ def test_short_periods(app):
         assert ("Correlation with POLYCAB" in app.table[0].value) == (period != "1D")
 
 
-def test_own_index_follows_the_chosen_peers(app):
+def test_peers_are_chosen_beside_the_chart_and_change_the_whole_page(app):
     app.run()
-    assert app.main.multiselect[0].value == [NIFTY] and app.main.multiselect[1].value == ["KEI", "LATE"]
-    app.sidebar.multiselect[0].set_value(["KEI"]).run()
-    assert not app.exception and app.main.multiselect[1].value == ["KEI"]
+    assert len(app.sidebar.multiselect) == 0  # one place only
+    assert [box.label for box in app.main.multiselect] == ["Compare with an index or a peer", "Peers"]
+    app.main.multiselect[1].set_value(["ALONE"]).run()
+    assert not app.exception
+    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 1)"]  # the price chart
+    assert app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "ALONE"]  # the peers table
+    button(app, "Start page").click().run()
+    assert app.multiselect[0].value == ["ALONE"]
+
+
+def test_nothing_chosen_to_compare_with(app):
+    app.run()
     app.main.multiselect[0].set_value([])
     app.main.multiselect[1].set_value([]).run()
     assert not app.exception and "Choose an index or a company above" in text(app)
+
+
+def test_peers_without_prices_draw_no_line(app):
+    store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, ?)", [("EMPTY", "EMPTY Limited")])
+    app.run()
+    app.main.multiselect[1].set_value(["EMPTY"]).run()
+    assert not app.exception and app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "Nifty 500"]
 
 
 def test_nothing_is_said_twice(app):
