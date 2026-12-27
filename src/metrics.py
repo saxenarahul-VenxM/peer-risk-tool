@@ -46,5 +46,6 @@ def stock_table(returns, market):
     table["r_squared"] = returns.corrwith(market) ** 2  # the share of its moves that the market explains
     growth = (1 + returns).cumprod()  # what 1 rupee became, day by day
     falls = growth / growth.cummax().clip(lower=1) - 1  # the first day counts as a peak too
+    table["total_return"] = growth.iloc[-1] - 1
     table["biggest_fall"], table["from_peak"] = falls.min(), falls.iloc[-1]
     return table

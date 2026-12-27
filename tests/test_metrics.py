@@ -71,14 +71,19 @@ def test_a_price_that_never_moves_does_not_break_the_average(returns):
     assert regimes.rolling_correlation(returns).notna().all()
 
 
-def test_headline_counts_peers_with_bigger_swings():
-    swings = pd.Series({"A": 0.30, "B": 0.40, "C": 0.20, "D": 0.50})
-    sentence = explain.headline("A", swings, 0.27)
-    assert "smaller swings than 2 of its 3 peers" in sentence
-    assert "30.0% a year" in sentence and "40.0%" in sentence  # 40% is the peers' middle value, without A
-    assert "smaller swings than its only peer" in explain.headline("A", swings[["A", "B"]], 0.27)
-    assert "bigger swings than its only peer" in explain.headline("A", swings[["A", "C"]], 0.27)
-    assert "bigger swings than all 2 of its peers" in explain.headline("D", swings[["A", "C", "D"]], 0.27)
+def test_headline_gives_the_return_and_the_swings():
+    stocks = pd.DataFrame({"annual_std": [0.2, 0.3, 0.1, 0.4], "total_return": [0.05, 0.50, 0.30, 0.10]}, index=list("ABCD"))
+    sentence = explain.headline("A", stocks)
+    assert "A returned 5.0%" in sentence and "middle value of 30.0%" in sentence
+    assert "smaller swings than 2 of its 3 peers" in sentence and "20.0%" in sentence
+    assert "smaller swings than its only peer" in explain.headline("A", stocks.loc[["A", "B"]])
+    assert "bigger swings than its only peer" in explain.headline("A", stocks.loc[["A", "C"]])
+    assert "bigger swings than all 2 of its peers" in explain.headline("D", stocks.loc[["A", "C", "D"]])
+
+
+def test_total_return_is_in_the_stock_table():
+    returns = pd.DataFrame({"A": [0.10, -0.50, 0.20]})
+    assert metrics.stock_table(returns, pd.Series([0.01, -0.02, 0.01]))["total_return"]["A"] == pytest.approx(1.1 * 0.5 * 1.2 - 1)
 
 
 def test_sentences_stay_true_for_unusual_numbers():

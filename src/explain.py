@@ -18,15 +18,24 @@ def togetherness(correlation):
     return "they tend to move in opposite directions"
 
 
-def headline(company, swings, average):
-    """The page's one-line answer. swings: annualised std dev of the company and the peers used."""
-    peers = swings.drop(company)
-    bigger = int((peers > swings[company]).sum())
+def headline(company, stocks):
+    """The page's answer: how much it earned and how much it swung. stocks: the company and the peers used."""
+    me, peers = stocks.loc[company], stocks.drop(company)
+    bigger = int((peers["annual_std"] > me["annual_std"]).sum())
     size, count = ("smaller", bigger) if bigger * 2 >= len(peers) else ("bigger", len(peers) - bigger)
     who = ("its only peer" if len(peers) == 1 else f"all {count} of its peers" if count == len(peers)
            else f"{count} of its {len(peers)} peers")
-    return (f"**{company} has {size} swings than {who}**: {pct(swings[company])} a year, against a middle value of "
-            f"{pct(peers.median())} for the peers. As a group, {togetherness(average)}.")
+    return (f"**{company} returned {pct(me['total_return'])}** in these dates, against a middle value of "
+            f"{pct(peers['total_return'].median())} for the peers. It has **{size} swings than {who}**: "
+            f"{pct(me['annual_std'])} a year, against a middle value of {pct(peers['annual_std'].median())}.")
+
+
+def headline_without_peers(company, me, nifty_return, nifty_std, chosen):
+    """The same answer against the Nifty 50. chosen: whether peers were chosen but could not be used."""
+    why = "None of its peers has enough prices in these dates" if chosen else "No peers are chosen"
+    return (f"**{company} returned {pct(me['total_return'])}** in these dates, against {pct(nifty_return)} for the Nifty 50. "
+            f"Its swings are {pct(me['annual_std'])} a year, against {pct(nifty_std)}. "
+            f"{why}, so it is compared with the Nifty 50.")
 
 
 def sector_effect(average):

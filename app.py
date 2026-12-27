@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src import backtest, candles, compare, explain, hosted, regimes, store
+from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
 from src.clean import last_long_gap, late_starts
 from src.fallback_peers import suggest_peers, tidy_selection
 from src.indices import INDICES
@@ -59,7 +59,7 @@ def load_group(company, version):
 
 @st.cache_data(max_entries=50)
 def load_prices(symbols, version):
-    return store.load_prices([*symbols, store.NIFTY])
+    return demergers.adjust(store.load_prices([*symbols, store.NIFTY]))
 
 
 @st.cache_data(max_entries=50)
@@ -134,8 +134,8 @@ def heatmap(matrix, names, alt, colour_bar=True):
 
 def warn_about(moves):
     for symbol, day, move in moves:
-        st.warning(f"{symbol} jumps {explain.pct(move, 0)} from one price to the next on {day}. This may be a demerger "
-                   "or a data error at Yahoo, not a real gain or loss, and it affects the numbers here.",
+        st.warning(f"{symbol} jumps {explain.pct(move, 0)} from one price to the next on {day}. If this is a data error "
+                   "at Yahoo or a demerger, it is not a real gain or loss, and it distorts the numbers here.",
                    icon=":material/warning:")
 
 
@@ -352,6 +352,7 @@ else:
         errors = candles.price_errors(history)
         history = history[~errors]
         history = history.loc[start:].tail(2) if period == "1D" else history.loc[start:]
+        split_off = demergers.between([company], str(history.index[0].date()), str(history.index[-1].date()))
         weekly = kind == "Candles" and len(history) > 260  # about a year; more daily candles are too thin to read
         price_chart(candles.weekly(history) if weekly else history, kind)
         if period == "1D" and len(history) == 2:
@@ -359,6 +360,7 @@ else:
         st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has."
                    f"{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
                    f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}"
+                   f"{''.join(f' The fall on {explain.long_date(date.fromisoformat(day))} is a demerger.' for _, day in split_off)}"
                    f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
 
 # ---------- Results: stored ones for the suggested peers, a small recalculation for anything else
@@ -401,8 +403,10 @@ me = stocks.loc[company]
 st.caption(f"Dates actually used: **{result['start']} to {result['end']}** ({result['days']:,} daily returns). "
            f"Data last updated {version}. Latest price: {last_price}.")
 
-if has_peers:
-    st.info(explain.headline(company, stocks["annual_std"], average), icon=":material/lightbulb:")
+nifty_curve = result["curves"]["nifty"]
+st.info(explain.headline(company, stocks) if has_peers else explain.headline_without_peers(
+    company, me, nifty_curve[-1] / nifty_curve[0] - 1, result["market_std"] * TRADING_DAYS ** 0.5, bool(peers)),
+    icon=":material/lightbulb:")
 row = cards(4)
 number(row, "Yearly swing (standard deviation)", explain.pct(me["annual_std"]), "The size of normal swings over a year.")
 number(row, "Biggest fall (maximum drawdown)", explain.pct(me["biggest_fall"]),
@@ -418,6 +422,9 @@ if result["suspended"]:
     st.warning(f"{company} has no prices between {result['suspended'][0]} and {result['suspended'][1]}, probably because "
                f"trading was suspended. Everything {'except the Crisis tab ' if crisis_on else 'below '}uses only the dates after that.",
                icon=":material/warning:")
+for symbol, day in demergers.between(members, result["start"], result["end"]):
+    st.caption(f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). Its price fell for "
+               "that reason, so that day's change is left out of the numbers and of the comparison chart.")
 warn_about(result["big_moves"])
 
 risk_tab, correlation_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
@@ -482,24 +489,24 @@ with risk_tab:
 
     # ---------- 2. Standard deviation
 
-    st.header("2. Who swings the most?")
-    ranked = stocks["annual_std"].sort_values()
-    position = int((stocks["annual_std"] > me["annual_std"]).sum()) + 1
-    st.markdown(f"**{company}** (blue) ranks **{position} of {len(ranked)}**, where 1 is the biggest swings.")
-    figure = go.Figure(go.Bar(
-        x=ranked * 100, y=ranked.index, orientation="h", text=[explain.pct(value) for value in ranked],
-        marker=dict(color=[BLUE if symbol == company else GREY for symbol in ranked.index], cornerradius=4),
-        textposition="inside", insidetextanchor="start",  # at the start of the bar, away from the dashed line
-        textfont_color="black",
-        hovertemplate="%{y}: %{x:.1f}% a year<extra></extra>"))
-    figure.update_xaxes(showgrid=False, showticklabels=False, range=[0, ranked.max() * 115])  # room for the dashed line's label
     if has_peers:
+        st.header("2. Who swings the most?")
+        ranked = stocks["annual_std"].sort_values()
+        position = int((stocks["annual_std"] > me["annual_std"]).sum()) + 1
+        st.markdown(f"**{company}** (blue) ranks **{position} of {len(ranked)}**, where 1 is the biggest swings.")
+        figure = go.Figure(go.Bar(
+            x=ranked * 100, y=ranked.index, orientation="h", text=[explain.pct(value) for value in ranked],
+            marker=dict(color=[BLUE if symbol == company else GREY for symbol in ranked.index], cornerradius=4),
+            textposition="inside", insidetextanchor="start",  # at the start of the bar, away from the dashed line
+            textfont_color="black",
+            hovertemplate="%{y}: %{x:.1f}% a year<extra></extra>"))
+        figure.update_xaxes(showgrid=False, showticklabels=False, range=[0, ranked.max() * 115])  # room for the dashed line's label
         middle = ranked.drop(company).median()  # the same number as in the headline
         figure.add_vline(x=middle * 100, line=dict(color=ORANGE, width=2, dash="dash"),
                          annotation=dict(text=f"Middle value of the peers {explain.pct(middle)}", font_color=ORANGE, yanchor="bottom",
                                          xanchor="right"),
                          annotation_position="top")
-    show(figure, 90 + 28 * len(ranked), f"{company} ranks {position} of {len(ranked)} by annualised standard deviation")
+        show(figure, 90 + 28 * len(ranked), f"{company} ranks {position} of {len(ranked)} by annualised standard deviation")
 
 # ---------- 3. Correlation
 
@@ -560,9 +567,11 @@ with portfolio_tab:
 with backtest_tab:
     st.header("6. What would have happened?")
     curves = {STRATEGIES[key]: values for key, values in result["curves"].items()}
+    if not has_peers:  # with one stock both strategies are the same
+        curves = {company: result["curves"]["buy_and_hold"], STRATEGIES["nifty"]: result["curves"]["nifty"]}
     lakh = {name: ([value / 100_000 for value in values], colour)
-            for (name, values), colour in zip(curves.items(), [BLUE, AQUA, GREY])}
-    line_chart(result["dates"], lakh, value_format=".2f", unit=" lakh", alt="Growth of ₹1 lakh under three strategies")
+            for (name, values), colour in zip(curves.items(), [BLUE, AQUA, GREY] if has_peers else [BLUE, GREY])}
+    line_chart(result["dates"], lakh, value_format=".2f", unit=" lakh", alt=f"Growth of ₹1 lakh: {', '.join(curves)}")
     st.caption("Value of ₹1 lakh (₹100,000) invested on the first day.")
     days = pd.to_datetime(result["dates"])
     table = pd.DataFrame({name: backtest.summarise(pd.Series(values, days), risk_free) for name, values in curves.items()}).T
@@ -573,7 +582,8 @@ with backtest_tab:
     if (days[-1] - days[0]).days < 365:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")
-    st.caption("Today's peers were chosen with hindsight, which flatters the two peer lines.")
+    if has_peers:
+        st.caption("Today's peers were chosen with hindsight, which flatters the two peer lines.")
 
 # ---------- 7. Calm and stress, only if switched on
 

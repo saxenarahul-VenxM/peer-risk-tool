@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from src import backtest, regimes, store
+from src import backtest, demergers, regimes, store
 from src.clean import clean_prices, last_long_gap
 from src.fallback_peers import suggest_peers
 from src.metrics import beta, big_moves, daily_returns, stock_table
@@ -81,7 +81,7 @@ def jobs(path=None):
     universe = store.read_table("SELECT * FROM universe", path=path)
     saved = store.read_table("SELECT * FROM peers ORDER BY company, rank", path=path)
     saved_by_company = dict(list(saved.groupby("company")))
-    prices = store.load_all_prices(path)
+    prices = demergers.adjust(store.load_all_prices(path))
     start, end = default_range(prices[NIFTY].last_valid_index())
     for company in universe["symbol"]:
         peers, source = suggest_peers(company, saved_by_company.get(company, saved.iloc[:0]), universe)

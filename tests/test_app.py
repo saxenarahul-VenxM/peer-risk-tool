@@ -9,7 +9,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src import candles, precompute, store, universe
+from src import candles, demergers, precompute, store, universe
 from src.store import NIFTY
 
 
@@ -300,7 +300,7 @@ def test_nothing_is_said_twice(app):
                           "Distance from the peak", "Beta to the Nifty 50"] and len(labels) == 7
     assert [box.label for box in app.main.expander][-1] == "Method and notes" and "Sharpe ratio" in text(app)
     assert not any("Covariance" in box.label for box in app.expander) and "₹100,000 became" not in text(app)
-    middle = re.search(r"([\d.]+%) for the peers", text(app))
+    middle = re.search(r"a year, against a middle value of ([\d.]+%)", text(app))
     chart = next(chart.proto.spec for chart in app.get("plotly_chart") if "Middle value" in chart.proto.spec)
     assert f"Middle value of the peers {middle[1]}" in chart  # the same number as in the headline
 
@@ -312,3 +312,27 @@ def test_cards_and_table_show_the_same_falls(app):
     assert first["Symbol"] == "POLYCAB" and f"{first['Biggest fall']:.1f}%" == fall and f"{first['From peak']:.1f}%" == peak
     assert float(fall[:-1]) <= float(peak[:-1]) <= 0
     assert re.search(r"The Nifty explains about \d+% of its daily moves", text(app))
+
+
+def test_a_company_without_peers_is_compared_with_the_nifty(app):
+    app.run()
+    app.main.multiselect[1].set_value([]).run()
+    assert "No peers are chosen, so it is compared with the Nifty 50" in text(app)
+    assert "ranks" not in text(app) and "2. Who swings the most?" not in [header.value for header in app.header]
+    assert app.tabs[3].table[0].value.index.tolist() == ["POLYCAB", "Nifty 50"]  # the same line is not shown twice
+    assert "hindsight" not in text(app)
+    app.main.multiselect[1].set_value(["LATE"]).run()  # chosen, but too new for five years
+    assert not app.exception and "None of its peers has enough prices in these dates" in text(app)
+
+
+def test_a_demerger_is_left_out_and_explained(app, monkeypatch):
+    monkeypatch.setitem(demergers.DEMERGERS, "POLYCAB", ["2025-10-14"])
+    store.write_rows("UPDATE prices SET close = close * 0.5 WHERE symbol = ? AND date >= '2025-10-14'", [("POLYCAB",)])
+    precompute.precompute_all()
+    st.cache_data.clear()
+    app.run()
+    assert not app.exception and len(app.warning) == 0  # the 50% fall is gone from the results
+    assert "POLYCAB split off a business on 14 October 2025" in text(app)
+    fall = float(app.metric[1].value.rstrip("%"))
+    app.sidebar.date_input[0].set_value((pd.Timestamp("2021-12-27").date(), pd.Timestamp("2026-12-24").date())).run()
+    assert not app.exception and len(app.warning) == 0 and float(app.metric[1].value.rstrip("%")) == pytest.approx(fall, abs=0.5)

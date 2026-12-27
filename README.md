@@ -102,7 +102,8 @@ A few companies start with no suggestions because neither source has an NSE peer
 
 ## Limitations
 
-- **Some price jumps are not real.** Yahoo does not adjust for demergers, and it has some plain errors. The dashboard warns about any move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. Those risk numbers are distorted.
+- **Demergers are left out by hand.** Yahoo does not adjust for them. For 24 companies, among them Tata Motors PV and Vedanta, `src/demergers.py` lists the day; that day's change counts as zero, so the part of the business that left is not counted as a loss. Only one-day falls above 35% were checked, against StockScans' corporate events, so smaller demergers are still counted as falls, and new ones must be added to the list. Candles still show the fall.
+- **Some price jumps are data errors.** The dashboard warns about any other move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. A few are real, such as Yes Bank in March 2020.
 - **The Nifty line leaves out dividends,** while the stocks include them. This favours the stocks slightly.
 - **Nine sector indices are missing.** Yahoo has almost no history for Nifty Media, Private Bank, Healthcare, Consumer Durables, Oil & Gas, Commodities, Services, Midcap 100 and Smallcap 100. Sixteen others are included.
 - **Clear price mistakes are left out of the price chart:** days when the price jumps over 40% and is back the next day. The page says how many.
@@ -182,6 +183,7 @@ On Streamlit Community Cloud, choose this repository and `app.py`.
 | `src/portfolio.py` | Portfolio risk and diversification |
 | `src/regimes.py` | Calm versus stress, rolling correlation |
 | `src/backtest.py` | The three strategies |
+| `src/demergers.py` | The list of demergers, whose price falls are left out |
 | `src/clean.py` | Lines up dates, fills short gaps, skips unusable peers |
 | `src/explain.py` | The sentences that explain the numbers |
 | `src/precompute.py` | Works out and stores every result |
