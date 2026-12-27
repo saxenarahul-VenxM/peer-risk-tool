@@ -2,7 +2,7 @@
 
 How risky is an Indian listed stock next to its peers, and do they all fall together in a crisis?
 
-Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows eight panels:
+Pick any company on the NSE. Switch on "Compare with peers" and the dashboard suggests its peers, which you can add to or remove. With peers on, it shows up to eight panels; without them, only the company's own risk, the regression and the backtest have numbers:
 
 1. **Peer table:** size, beta, the biggest fall and the distance from the peak
 2. **Standard deviation:** who swings the most
@@ -100,7 +100,7 @@ A few companies start with no suggestions because neither source has an NSE peer
 - Dates missing for the chosen company or the Nifty are dropped.
 - If the company has no prices for more than 20 trading days, usually a suspension, only the dates after that gap are used, and the page says so. Otherwise years of price change would count as one day's move.
 - A peer's short gap is filled with its last known price, for up to 3 trading days. Every fill is logged and shown.
-- A peer is skipped, with the reason shown, if it has a longer gap if its prices start after the first 10% of the period, or if its price never moves.
+- A peer is skipped, with the reason shown, if it has a longer gap, if its prices start after the first 10% of the period, or if its price never moves.
 - When Yahoo repeats an old price with zero volume during a suspension, that price is dropped.
 - When Yahoo records a split but forgets to apply it to older prices, it is applied. When Yahoo applies one only to part of the older prices, as with CGCL and CONCOR, NSE's list of splits and bonuses shows it, and the rest is corrected too. Bonuses under 15% are too small to check this way.
 
