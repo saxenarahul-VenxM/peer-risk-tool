@@ -1,5 +1,7 @@
 # Risk Tool
 
+**Live app: [peer-risk-tool.streamlit.app](https://peer-risk-tool.streamlit.app/)** (if it is asleep, press the wake-up button and wait a little)
+
 How risky is an Indian listed stock next to its peers, and do they all fall together in a crisis?
 
 Pick any company on the NSE. Switch on "Compare with peers" and the dashboard suggests its peers, which you can add to or remove. With peers on, it shows up to eight panels; without them, only the company's own risk, the regression and the backtest have numbers:
