@@ -120,3 +120,13 @@ def test_own_index_keeps_the_move_across_a_missing_day():
     days = pd.bdate_range("2025-03-17", periods=3)
     prices = pd.DataFrame({"A": [100, None, 110.0], "B": [50, None, 55.0]}, index=days)
     assert compare.own_index(prices).iloc[-1] == pytest.approx(110)
+
+
+def test_one_day_price_errors_are_found_but_real_jumps_are_not():
+    def errors(*closes):
+        days = pd.bdate_range("2005-07-25", periods=len(closes))
+        return candles.price_errors(pd.DataFrame({"Close": closes}, index=days)).tolist()
+    assert errors(49, 50, 218, 50, 51) == [False, False, True, False, False]  # Reliance, 28 July 2005
+    assert errors(50, 11, 50) == [False, True, False]
+    assert not any(errors(25, 37, 60, 52))  # Yes Bank, March 2020: a real jump that stayed
+    assert not any(errors(100, 60, 55))  # a crash that stayed

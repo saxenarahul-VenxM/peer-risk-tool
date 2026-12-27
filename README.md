@@ -101,6 +101,7 @@ A few companies start with no suggestions because neither source has an NSE peer
 - **Some price jumps are not real.** Yahoo does not adjust for demergers, and it has some plain errors. The dashboard warns about any move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. Those risk numbers are distorted.
 - **The Nifty line leaves out dividends,** while the stocks include them. This favours the stocks slightly.
 - **Nine sector indices are missing.** Yahoo has almost no history for Nifty Media, Private Bank, Healthcare, Consumer Durables, Oil & Gas, Commodities, Services, Midcap 100 and Smallcap 100. Sixteen others are included.
+- **Clear price mistakes are left out of the price chart:** days when the price jumps over 40% and is back the next day. The page says how many.
 - **Candles cover the Nifty 500 only.** Other companies get a line of closing prices since 2019.
 - **An own index also uses hindsight,** because you pick its companies knowing how they did.
 - **The descriptions were written once,** in short form from Yahoo's company profiles, for the Nifty 500 (`src/about.csv`). They do not update themselves.

@@ -323,12 +323,15 @@ else:
     else:
         kind = row[1].segmented_control("Show as", ["Candles", "Line"], default="Candles", required=True, key="kind")
         first = history.index[0]
+        errors = candles.price_errors(history)
+        history = history[~errors]
         history = history.loc[start:]
         weekly = kind == "Candles" and len(history) > 260  # about a year; more daily candles are too thin to read
         price_chart(candles.weekly(history) if weekly else history, kind)
         st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has, corrected for splits but not for "
                    f"dividends.{' Each candle is one week; choose 1Y for daily candles.' if weekly else ''}"
-                   f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}")
+                   f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}"
+                   f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
 
 # ---------- Results: stored ones for the suggested peers, a small recalculation for anything else
 

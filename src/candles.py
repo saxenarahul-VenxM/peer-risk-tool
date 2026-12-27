@@ -16,6 +16,15 @@ def load_candles(symbol):
     return pd.read_csv(path, index_col=0, parse_dates=True) if path.exists() else None
 
 
+def price_errors(candles):
+    """Mark days when the price jumps over 40% and is back the next day: Yahoo's mistakes, not trades."""
+    close, before, after = candles["Close"], candles["Close"].shift(), candles["Close"].shift(-1)
+    back_again = (after / before).between(0.8, 1.25)
+    up = (close > before * 1.4) & (close > after * 1.4)
+    down = (close * 1.4 < before) & (close * 1.4 < after)
+    return back_again & (up | down)
+
+
 def save(symbol, candles):
     FOLDER.mkdir(parents=True, exist_ok=True)
     text = candles.to_csv(float_format="%.6g", date_format="%Y-%m-%d", index_label="Date", lineterminator="\n")
