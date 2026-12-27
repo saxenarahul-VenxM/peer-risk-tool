@@ -209,3 +209,13 @@ def test_a_short_reload_does_not_erase_saved_prices(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch_prices, "download", lambda symbols, start: ({s: short[s] for s in symbols}, set()))
     assert fetch_prices.update_prices(["CO"], path) == ["CO"]
     assert (store.load_prices(["CO"], path)["CO"] == 100).sum() == 60
+
+
+def test_one_stock_failing_at_yahoo_does_not_stop_the_others(monkeypatch):
+    days = pd.to_datetime(["2024-01-01", "2024-01-02"])
+    good = pd.DataFrame({"Close": [10.0, 11.0], "Volume": [5, 5], "Stock Splits": [0.0, 0.0]}, index=days)
+    failed = pd.DataFrame({"Close": [None, None], "Volume": [None, None]}, index=days, dtype=float)  # has no splits
+    table = pd.concat({"GOOD.NS": good, "BAD.NS": failed}, axis=1).swaplevel(axis=1)
+    monkeypatch.setattr(fetch_prices.yf, "download", lambda *args, **options: table)
+    prices, _ = fetch_prices.download(["GOOD", "BAD"], "2024-01-01")
+    assert list(prices) == ["GOOD"] and prices["GOOD"].tolist() == [10, 11]

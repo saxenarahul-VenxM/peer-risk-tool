@@ -1,5 +1,6 @@
 """The small Nifty 500 copy that goes online, and its daily update."""
 import os
+import threading
 
 import pytest
 
@@ -98,3 +99,14 @@ def test_an_empty_database_does_not_hide_the_online_copy(folder):
     assert (folder / "peer_risk.db").exists()
     hosted.use_packed_copy()
     assert store.get_meta("last_update") == "first"
+
+
+def test_visitors_arriving_together_build_the_database_once(folder, monkeypatch):
+    built, replace = [], os.replace
+    monkeypatch.setattr(os, "replace", lambda *files: (built.append(files), replace(*files)))
+    visitors = [threading.Thread(target=hosted.unpack) for _ in range(4)]
+    for visitor in visitors:
+        visitor.start()
+    for visitor in visitors:
+        visitor.join()
+    assert len(built) == 1

@@ -9,6 +9,7 @@ The dashboard turns the files into a database when the full one is not there.
 import os
 import sys
 import tempfile
+import threading
 from datetime import datetime
 from io import StringIO
 
@@ -19,6 +20,7 @@ from src import store
 FOLDER = store.DB_PATH.with_name("online")
 UNPACKED = store.DB_PATH.with_name("online.db")
 TABLES = ["universe", "index_members", "peers", "skipped_peers", "meta"]
+ONE_AT_A_TIME = threading.Lock()  # visitors share one build; four at once would each take ten times as long
 
 
 def pack():
@@ -55,6 +57,12 @@ def prices_as_text(symbols):
 
 def unpack():
     """Turn the text files into a database, and read from that."""
+    with ONE_AT_A_TIME:
+        build_if_old()
+    store.DB_PATH = UNPACKED
+
+
+def build_if_old():
     written = max(file.stat().st_mtime for file in FOLDER.glob("*.csv"))
     if not UNPACKED.exists() or UNPACKED.stat().st_mtime != written:  # first visit or a new day
         handle, building = tempfile.mkstemp(dir=UNPACKED.parent, suffix=".tmp")
@@ -70,7 +78,6 @@ def unpack():
                                ((symbol, day, float(price)) for day, price in zip(prices.columns, row) if price > 0))
         os.utime(building, (written, written))
         os.replace(building, UNPACKED)  # in one step, so no visitor ever reads half a file
-    store.DB_PATH = UNPACKED
 
 
 def use_packed_copy():

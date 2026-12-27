@@ -34,6 +34,8 @@ def download(symbols, start):
             continue
         close = table["Close"][ticker].dropna()
         close = close[close > 0]
+        if close.empty:  # Yahoo failed for this stock, and then its other columns can be absent too
+            continue
         if symbol != store.NIFTY:  # an index has no volume or splits of its own
             splits = table["Stock Splits"][ticker]
             if (splits > 0).any():
