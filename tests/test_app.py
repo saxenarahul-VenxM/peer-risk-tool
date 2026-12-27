@@ -336,3 +336,13 @@ def test_a_demerger_is_left_out_and_explained(app, monkeypatch):
     fall = float(app.metric[1].value.rstrip("%"))
     app.sidebar.date_input[0].set_value((pd.Timestamp("2021-12-27").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and len(app.warning) == 0 and float(app.metric[1].value.rstrip("%")) == pytest.approx(fall, abs=0.5)
+
+
+def test_peer_list_starts_with_the_recommended_companies(app):
+    more = [("AAA", "Software", 100), ("SMALL", "Cables", 5), ("NEAR", "Cables", 90)]
+    store.write_rows("INSERT INTO universe (symbol, name, industry, market_cap_cr) VALUES (?, 'X Limited', ?, ?)", more)
+    app.run()
+    order = [option.split(" · ")[0] for option in app.main.multiselect[1].options]
+    assert set(order[:3]) == {"KEI", "LATE", "NEAR"}  # suggested: the same industry and a similar size
+    assert order[3:] == ["SMALL", "AAA", "ALONE"]  # then the rest of the industry, then everyone else
+    assert app.main.multiselect[1].value == order[:3]  # only the suggested ones are chosen

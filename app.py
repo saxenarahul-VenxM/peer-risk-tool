@@ -8,7 +8,7 @@ import streamlit as st
 
 from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
 from src.clean import last_long_gap, late_starts
-from src.fallback_peers import suggest_peers, tidy_selection
+from src.fallback_peers import industry_peers, suggest_peers, tidy_selection
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation
 from src.portfolio import portfolio_risk
@@ -196,11 +196,14 @@ def choose_company():
 
 def choose_peers(company, place=st, wrap=True):
     suggested, _ = suggest_peers(company, load_saved_peers(company, version), universe)
+    suggested = [s for s in suggested if s in names]
+    # The list opens with the suggested peers, then the same industry (nearest in size first), then everyone else.
+    in_order = tidy_selection(company, [*suggested, *industry_peers(company, universe, limit=None), *symbols])
     chosen = place.multiselect(
-        "Peers", [s for s in symbols if s != company], format_func=label, placeholder="Type to add a company",
-        key=remember(f"peers_{company}", [s for s in suggested if s in names]),
+        "Peers", in_order, format_func=label, placeholder="Type to add a company",
+        key=remember(f"peers_{company}", suggested),
         wrap=wrap, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
-        help="Suggested peers are a tenth to ten times the company's size, or the three nearest if few are. Type to search and click to add; press × to remove.")
+        help="Suggested peers are a tenth to ten times the company's size, or the three nearest if few are. The list starts with companies from the same industry; type a name to find any other. Press × to remove.")
     return tidy_selection(company, chosen)
 
 
