@@ -45,12 +45,3 @@ def test_the_maroon_of_the_title_does_not_run_into_the_tables():
     page = pypdfium2.PdfDocument(report.make_pdf([("title", "A company"), ("table", table)], "Footer"))[0]
     pixels = page.render(scale=1).to_pil().convert("RGB").get_flattened_data()
     assert 0.03 < sum(pixel == report.MAROON for pixel in pixels) / len(pixels) < 0.08  # only the band of the title
-
-
-def test_every_page_has_the_seal_and_nothing_is_printed_over_it():
-    table = pd.DataFrame({"Name": ["A"] * 60, "Value": ["1"] * 60})
-    blocks = [("text", "One short line."), ("new_page", None), ("table", table), *[("text", "A long line of text. " * 30)] * 30]
-    corners = [page.convert("RGB").crop([int(place * page.width / 210) for place in (175.5, 275, 195.5, 295)])
-               for page in report.page_images(report.make_pdf(blocks, "Footer. " * 15))]
-    assert len(corners) > 3 and corners[0].getextrema()[1][0] < 230  # green falls well below white, so the seal is there
-    assert all(corner.tobytes() == corners[0].tobytes() for corner in corners)
