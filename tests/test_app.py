@@ -1,0 +1,116 @@
+"""Run the real dashboard page against a small made-up database."""
+import numpy as np
+import pandas as pd
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from src import precompute, store, universe
+from src.store import NIFTY
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "app.db")
+    st.cache_data.clear()
+    symbols = ["POLYCAB", "KEI", "LATE", "ALONE"]
+    universe.save_universe(pd.DataFrame([[s, f"{s} Limited", "", "EQ", ""] for s in symbols],
+                                        columns=["symbol", "name", "isin", "series", "listed_on"]))
+    store.write_rows("UPDATE universe SET industry = 'Cables', market_cap_cr = 100 WHERE symbol = ?",
+                     [("POLYCAB",), ("KEI",), ("LATE",)])
+    dates = pd.bdate_range("2019-01-01", "2026-12-24").strftime("%Y-%m-%d")
+    moves = np.random.default_rng(3).normal(0.0004, 0.01, (len(dates), 5))
+    prices = 100 * np.exp(moves.cumsum(axis=0))
+    rows = [(symbol, day, prices[i, j]) for j, symbol in enumerate([*symbols, NIFTY])
+            for i, day in enumerate(dates) if symbol != "LATE" or day > "2025-06-01"]
+    store.write_rows("INSERT INTO prices VALUES (?, ?, ?)", rows)
+    precompute.precompute_all()
+    return AppTest.from_file("../app.py", default_timeout=60)
+
+
+def text(app):
+    return " ".join(item.value for item in [*app.markdown, *app.caption, *app.info, *app.error])
+
+
+def test_default_page_uses_stored_results(app, monkeypatch):
+    app.run()
+    assert not app.exception
+    assert app.multiselect[0].value == ["KEI", "LATE"]
+    assert len(app.header) == 8  # seven panels and the sidebar heading
+    assert "industry-based" in text(app) and "This is not investment advice" in text(app)
+    assert app.dataframe[0].value["Status"].tolist() == ["Used", "Used", "Skipped"]
+    assert "too late for this date range" in str(app.dataframe[1].value["Why it was skipped"].tolist())
+
+
+def test_page_opens_with_the_answer_and_tabs(app):
+    app.run()
+    assert "than its only peer" in text(app)  # LATE is skipped, so KEI is the only peer used
+    assert [tab.label for tab in app.tabs] == ["Risk", "Correlation", "Portfolio", "Crisis", "Backtest"]
+
+
+def test_tabs_that_need_a_peer_say_so(app):
+    app.run()
+    app.multiselect[0].set_value([]).run()
+    assert not app.exception
+    assert len(app.tabs) == 5
+    for tab in app.tabs[1:3]:
+        assert "at least one peer" in tab.info[0].value
+
+
+def test_peers_can_be_removed_and_added(app):
+    app.run()
+    app.multiselect[0].set_value(["ALONE"]).run()
+    assert not app.exception
+    table = app.dataframe[0].value
+    assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
+    assert table["Source"].tolist() == ["the company", "added by you"]
+    app.multiselect[0].set_value([]).run()
+    assert not app.exception and "No peers chosen" in text(app)
+
+
+def test_other_company_dates_and_rate(app):
+    app.run()
+    app.selectbox[0].set_value("ALONE").run()
+    assert not app.exception and app.multiselect[0].value == []
+    app.selectbox[0].set_value("LATE").run()
+    assert not app.exception and "may not have been listed yet" in text(app)
+    app.selectbox[0].set_value("POLYCAB").run()
+    app.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    assert not app.exception and app.dataframe[0].value["Status"].tolist() == ["Used"] * 3
+    app.date_input[0].set_value((pd.Timestamp("2026-12-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    assert not app.exception and "usable prices" in text(app)
+
+
+def test_yearly_return_of_a_short_period_is_flagged(app):
+    app.run()
+    assert "less than a year" not in text(app)
+    app.date_input[0].set_value((pd.Timestamp("2026-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    assert not app.exception and "less than a year" in text(app)
+
+
+def test_search_box_covers_every_company(app):
+    app.run()
+    assert app.selectbox[0].value == "POLYCAB"
+    assert {option.split(" · ")[0] for option in app.selectbox[0].options} == {"POLYCAB", "KEI", "LATE", "ALONE"}
+
+
+def test_all_weights_zero_shows_a_message(app, monkeypatch):
+    zero = lambda table, **_: table.assign(Weight=0.0)
+    monkeypatch.setattr(st, "data_editor", zero)  # the test tool cannot type into an editable table
+    app.run()
+    assert not app.exception
+    assert "Give at least one stock a weight above zero" in text(app)
+
+
+def test_no_data_yet(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "empty.db")
+    st.cache_data.clear()
+    empty = AppTest.from_file("../app.py", default_timeout=60).run()
+    assert not empty.exception and "python -m src.update" in text(empty)
+
+
+def test_only_companies_with_results_can_be_opened(app):
+    store.write_rows("DELETE FROM group_metrics WHERE company = ?", [("ALONE",)])  # as in the small online copy
+    app.run()
+    assert "ALONE" not in {option.split(" · ")[0] for option in app.selectbox[0].options}
+    assert "ALONE" in {option.split(" · ")[0] for option in app.multiselect[0].options}  # still can be added as a peer

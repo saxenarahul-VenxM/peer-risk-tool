@@ -1,0 +1,157 @@
+# Peer Risk Tool
+
+How risky is an Indian listed stock next to its peers, and do they all fall together in a crisis?
+
+Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows seven panels:
+
+1. **Peer table:** size, debt, yearly swing and beta
+2. **Standard deviation:** who swings the most
+3. **Correlation heatmap:** who moves with whom
+4. **Sector line:** the peers as one index, against the Nifty 50
+5. **Portfolio:** how much risk disappears when you hold them together
+6. **Calm versus stress:** the same correlations before and during the Covid crash
+7. **Backtest:** what ₹1,00,000 would have become
+
+*For education only. Past risk does not predict future returns. This is not investment advice.*
+
+## Run it
+
+Built and tested on Python 3.14. Run these from this folder, in PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m src.update
+.venv\Scripts\python -m streamlit run app.py
+```
+
+The first update downloads prices since 2019 for every NSE company, so it is much slower than later ones. To skip it, run only the last command: the app then opens with the included Nifty 500 copy. The full database is not included. One built from scratch has no StockScans peers, so every company gets industry-based ones (see "Where the peers come from").
+
+Run the tests with:
+
+```powershell
+.venv\Scripts\python -m pytest tests -v
+```
+
+## The method in plain English
+
+**Daily return.** Today's price divided by yesterday's, minus 1. Prices are adjusted for splits and dividends.
+
+**Standard deviation.** The size of a normal daily swing. Multiplied by √252 (the trading days in a year), it becomes a yearly figure. A higher number means a bumpier ride.
+
+**Beta.** How far a stock tends to move when the Nifty 50 moves 1%. It is the covariance of the stock with the Nifty, divided by the variance of the Nifty.
+
+**Correlation.** Whether two stocks move together: 1 is always, 0 is no link, −1 is opposite.
+
+**Covariance.** Correlation with the size of the swings included. The portfolio formula needs it.
+
+**Sector line.** The plain average of the peers' returns each day, without the chosen company.
+
+**Portfolio risk.** √(wᵀΣw), where w is the list of weights and Σ is the covariance matrix. The **diversification benefit** is the weighted average of the separate risks minus this number. It exists because the stocks do not all have their bad days together.
+
+**Calm versus stress.** Calm is February 2019 to January 2020. Stress is February to April 2020. If correlation rises in the stress window, diversification helps less just when it is needed most. Both windows can be changed.
+
+**Backtest.** Three ways to hold ₹1,00,000: equal weights reset at the end of every month, equal weights never touched, and the Nifty 50.
+
+- **Annualised return** is the steady yearly rate that gives the same total return over the same calendar time.
+- **Maximum drawdown** is the worst fall from a peak.
+- **Sharpe ratio** is the return above the risk-free rate for each unit of risk.
+- The **risk-free rate** starts at 6.5% a year. That is my assumption, roughly what a safe Indian government investment pays, not a live figure. You can change it in the sidebar.
+
+## Where the data comes from
+
+| Data | Source |
+|---|---|
+| List of companies | NSE's public equity list |
+| Daily prices, Nifty 50, industry, market cap | Yahoo Finance, through `yfinance` |
+| Peers, and their debt to equity | StockScans |
+
+Everything is stored in one SQLite file, `data/peer_risk.db`. **The dashboard only reads this file.** It never contacts Yahoo, NSE or StockScans. Results for the suggested peers are worked out in advance, so a page opens quickly. Changing the peers or dates recalculates just those few stocks.
+
+### Where the peers come from
+
+- **StockScans:** the 20 companies nearest in size within the same StockScans industry. Peers that are not on NSE's main list (BSE-only or small-company listings) are shown as skipped, because this tool has no prices for them.
+- **Industry-based:** used only when StockScans gives no NSE-listed peer. These are the ten companies closest in size within the same Yahoo industry, and the dashboard labels them.
+- **Added by you:** anything you pick yourself.
+
+A few companies start with no suggestions because neither source has an NSE peer for them. IndiGo is one: no other airline is on NSE's main list. Add peers yourself in the sidebar.
+
+### How the prices are cleaned
+
+- Dates missing for the chosen company or the Nifty are dropped.
+- If the company has no prices for more than 20 trading days, usually a suspension, only the dates after that gap are used, and the page says so. Otherwise years of price change would count as one day's move.
+- A peer's short gap is filled with its last known price, for up to 3 trading days. Every fill is logged and shown.
+- A peer is skipped, with the reason shown, if it has a longer gap if its prices start after the first 10% of the period, or if its price never moves.
+- When Yahoo repeats an old price with zero volume during a suspension, that price is dropped.
+- When Yahoo records a split but forgets to apply it to older prices, it is applied.
+
+## Limitations
+
+- **Some price jumps are not real.** Yahoo does not adjust for demergers, and it has some plain errors. The dashboard warns about any move above 35% from one price to the next, in the main dates and in the crisis windows, but does not correct it. Those risk numbers are distorted.
+- **The Nifty line leaves out dividends,** while the stocks include them. This favours the stocks slightly.
+- **The backtest uses hindsight.** Today's peers are the companies that survived. Those that failed or were delisted are missing, so the results look better than a real investor's would have.
+- **Costs and taxes are ignored.**
+- **Most StockScans lists were rebuilt, not copied.** 93 companies have StockScans' own peer answer. For the rest, the same rule was applied to its screener data. Tested on those 93, the rebuilt list was identical for 89 and differed by one or two peers at the edge for 4, because the two StockScans tools quote slightly different market caps.
+- **Three Nifty 500 members are not covered:** BAGMANE, BIRET and EMBASSY are not on NSE's equity list, so the search does not find them.
+- **Some peers may be missing.** The screener filter hides about 80 companies with no debt figure. The NSE-listed ones were added separately; the BSE-only ones can shift a list by a place or so.
+- **A recently listed company shortens the period** for its whole group. The dates actually used are shown at the top.
+- **Standard deviation treats gains and losses alike,** and understates rare crashes.
+- **Correlation and beta change over time.** One number for five years hides that, which is why the rolling chart is there.
+
+## Updating the data
+
+```powershell
+.venv\Scripts\python -m src.update
+```
+
+This refreshes the company list, industry tags and prices, then works out every result again. It downloads only the newest dates, and reloads a stock's full history when a split or dividend has changed its old prices. If Yahoo refuses the Nifty or more than a fifth of the stocks, it stops and keeps the old results; run it again later. Before 4 pm IST it ignores the current day, because the price is still moving.
+
+**Every night.** In Windows Task Scheduler, create a daily task for 7 pm:
+
+- Program: the full path to `.venv\Scripts\python.exe`
+- Arguments: `-m src.update`
+- Start in: the full path to this folder
+
+**Peers.** StockScans can only be reached through its signed-in Claude connector, so this step runs in a Claude chat, not on a schedule:
+
+1. Ask Claude to list every company with the StockScans screener, in market cap bands of under 200 companies each. This takes about 40 calls. Stay under 60 calls a minute, and stop for the day at any quota message.
+2. `python -m src.fetch_peers ingest FILE` saves the answers from the chat log. It can be repeated safely.
+3. `python -m src.fetch_peers check` compares the rebuilt lists with StockScans' own answers. Look into any difference before going on.
+4. `python -m src.fetch_peers build` saves the lists, and `python -m src.precompute` works out the results again.
+
+`python -m src.fetch_peers status` shows the coverage. `next 25` lists companies with no peers saved yet.
+
+## Putting it online
+
+The full database is about 196 MB, and GitHub refuses files over 100 MB. So the online app uses a small copy, `data/nifty500.db.gz` (about 29 MB): the Nifty 500 companies, and prices for every peer they use. Its numbers are the same as the full version's. Companies outside the Nifty 500 can be added as peers if they are in the copy, but not opened on their own.
+
+Make or refresh the copy after an update, then upload it with the code:
+
+```powershell
+.venv\Scripts\python -m src.hosted
+```
+
+The app unpacks the copy by itself when `data/peer_risk.db` is not there. On Streamlit Community Cloud, choose this repository and `app.py`.
+
+- **Keep the repository private.** The copy contains StockScans peer lists and Yahoo prices, and their terms may not allow republishing them.
+- **The online data does not update by itself.** It changes only when a new copy is uploaded.
+- **Free Streamlit apps go to sleep** when nobody visits. Open the link a few minutes before you show it to anyone, and press the wake-up button if it appears.
+- **Record a one-minute video** of the dashboard as a backup, in case the app is asleep or the internet fails.
+
+## The code
+
+| File | Job |
+|---|---|
+| `app.py` | The dashboard |
+| `src/metrics.py` | Returns, standard deviation, beta, correlation |
+| `src/sector.py` | The peers as one line |
+| `src/portfolio.py` | Portfolio risk and diversification |
+| `src/regimes.py` | Calm versus stress, rolling correlation |
+| `src/backtest.py` | The three strategies |
+| `src/clean.py` | Lines up dates, fills short gaps, skips unusable peers |
+| `src/explain.py` | The sentences that explain the numbers |
+| `src/precompute.py` | Works out and stores every result |
+| `src/universe.py`, `src/fetch_prices.py`, `src/fetch_peers.py`, `src/fallback_peers.py` | Fetch the data |
+| `src/store.py` | Reads and writes the SQLite file |
+| `src/update.py` | Runs the whole update |
+| `src/hosted.py` | Makes and unpacks the small online copy |

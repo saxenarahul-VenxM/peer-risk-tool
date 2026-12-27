@@ -1,0 +1,89 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from src import explain, metrics, portfolio, regimes, sector
+
+
+@pytest.fixture
+def returns():
+    values = np.random.default_rng(1).multivariate_normal(
+        [0.0005, 0.0003, 0.0004], [[4e-4, 1e-4, 5e-5], [1e-4, 9e-4, 2e-4], [5e-5, 2e-4, 2e-4]], 600)
+    return pd.DataFrame(values, columns=["A", "B", "C"], index=pd.bdate_range("2021-01-01", periods=600))
+
+
+def two_stock_covariance(correlation):
+    return [[0.02**2, correlation * 0.02 * 0.03], [correlation * 0.02 * 0.03, 0.03**2]]
+
+
+# By hand: sqrt(0.6²·2² + 0.4²·3² + 2·0.6·0.4·corr·2·3) %
+@pytest.mark.parametrize("correlation, expected", [(0.5, 0.0208), (1, 0.024), (0, 0.01697)])
+def test_two_stock_portfolio(correlation, expected):
+    risk = portfolio.portfolio_risk([60, 40], two_stock_covariance(correlation))
+    assert risk["portfolio_std"] == pytest.approx(expected, abs=5e-5)
+    assert risk["average_std"] == pytest.approx(0.024)
+    assert risk["benefit"] == pytest.approx(0.024 - expected, abs=5e-5)
+
+
+def test_formula_matches_actual_weighted_returns(returns):
+    weights = np.array([0.5, 0.3, 0.2])
+    assert portfolio.portfolio_std(weights, returns.cov()) == pytest.approx((returns @ weights).std())
+
+
+def test_bad_weights_are_refused():
+    for weights in ([0, 0], [-1, 2]):
+        with pytest.raises(ValueError):
+            portfolio.normalise(weights)
+
+
+def test_market_beta_against_itself_is_one(returns):
+    assert metrics.beta(returns["A"], returns["A"]) == pytest.approx(1)
+    assert metrics.beta(returns["A"] * 2, returns["A"]) == pytest.approx(2)
+
+
+def test_returns_and_annual_std():
+    prices = pd.Series([100.0, 110, 99])
+    assert metrics.daily_returns(prices).tolist() == pytest.approx([0.1, -0.1])
+    assert metrics.annualised_std(pd.Series([0.1, -0.1])) == pytest.approx(0.141421 * 252**0.5, rel=1e-4)
+
+
+def test_average_correlation_ignores_the_diagonal():
+    assert metrics.average_correlation([[1, 0.2, 0.4], [0.2, 1, 0.6], [0.4, 0.6, 1]]) == pytest.approx(0.4)
+
+
+def test_sector_is_the_simple_average_compounded():
+    peers = pd.DataFrame({"A": [0.1, 0.0], "B": [0.0, 0.2]})
+    line = sector.to_index(sector.sector_returns(peers))
+    assert line.tolist() == pytest.approx([105, 115.5])
+
+
+def test_rolling_correlation_matches_pandas(returns):
+    rolling = regimes.rolling_correlation(returns)
+    expected = metrics.average_correlation(returns.iloc[:252].corr())
+    assert rolling.iloc[0] == pytest.approx(expected)
+    assert rolling.index[0] == returns.index[251]
+
+
+def test_a_price_that_never_moves_does_not_break_the_average(returns):
+    returns["FLAT"] = 0.0
+    expected = metrics.average_correlation(returns[["A", "B", "C"]].corr())
+    assert metrics.average_correlation(returns.corr()) == pytest.approx(expected)
+    assert regimes.rolling_correlation(returns).notna().all()
+
+
+def test_headline_counts_peers_with_bigger_swings():
+    swings = pd.Series({"A": 0.30, "B": 0.40, "C": 0.20, "D": 0.50})
+    sentence = explain.headline("A", swings, 0.27)
+    assert "smaller swings than 2 of its 3 peers" in sentence
+    assert "30.0% a year" in sentence and "40.0%" in sentence  # 40% is the peers' middle value, without A
+    assert "smaller swings than its only peer" in explain.headline("A", swings[["A", "B"]], 0.27)
+    assert "bigger swings than its only peer" in explain.headline("A", swings[["A", "C"]], 0.27)
+    assert "bigger swings than all 2 of its peers" in explain.headline("D", swings[["A", "C", "D"]], 0.27)
+
+
+def test_sentences_stay_true_for_unusual_numbers():
+    assert "opposite" in explain.sector_effect(-0.4)
+    crisis = explain.calm_to_stress(0.2, 0.5)
+    assert "helped less" in crisis and "fell" not in crisis and "needed most" not in crisis
+    one_stock = explain.diversification({"average_std": 0.02, "portfolio_std": 0.02, "benefit": 0.0})
+    assert "no risk" in one_stock and "because" not in one_stock

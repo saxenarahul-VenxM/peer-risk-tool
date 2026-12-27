@@ -1,0 +1,46 @@
+"""Basic risk measures. All of them start from simple daily returns."""
+import numpy as np
+
+TRADING_DAYS = 252  # trading days in a year
+BIG_MOVE = 0.35  # NSE usually halts a stock at 20% a day, so more than this needs a second look
+
+
+def daily_returns(prices):
+    """Today's price divided by yesterday's, minus 1. A 2% rise is 0.02."""
+    return prices.pct_change(fill_method=None).iloc[1:]
+
+
+def annualised_std(returns):
+    """Daily risk scaled to a year. Risk grows with the square root of time."""
+    return returns.std() * np.sqrt(TRADING_DAYS)
+
+
+def beta(returns, market):
+    """How much a stock tends to move when the market moves 1%: covariance / market variance."""
+    return returns.cov(market) / market.var()
+
+
+def average_correlation(matrix):
+    """Average over all pairs, ignoring the diagonal (each stock's 1.0 with itself).
+
+    A stock whose price never moved has no correlation with anything, so its pairs are left out.
+    """
+    values = np.asarray(matrix, dtype=float)
+    pairs = values[np.triu_indices(len(values), k=1)]
+    pairs = pairs[~np.isnan(pairs)]
+    return float(pairs.mean()) if len(pairs) else None
+
+
+def big_moves(returns):
+    """[[symbol, date, move]] for moves so large that they may be data errors."""
+    sizes = returns.abs().stack()
+    return [[symbol, str(date.date()), float(returns.loc[date, symbol])]
+            for date, symbol in sizes[sizes > BIG_MOVE].index]
+
+
+def stock_table(returns, market):
+    """One row of risk numbers per stock."""
+    table = returns.agg(["mean", "std"]).T
+    table["annual_std"] = annualised_std(returns)
+    table["beta"] = [beta(returns[symbol], market) for symbol in returns]
+    return table
