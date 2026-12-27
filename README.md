@@ -170,7 +170,7 @@ git pull
 
 On Streamlit Community Cloud, choose this repository and `app.py`.
 
-- **Keep the repository private.** The copy contains StockScans peer lists and Yahoo prices, and their terms may not allow republishing them.
+- **The data is not mine.** The copy contains StockScans peer lists and Yahoo prices, which belong to them. Check their terms before you reuse it.
 - **Free Streamlit apps go to sleep** when nobody visits. Open the link a few minutes before you show it to anyone, and press the wake-up button if it appears.
 - **Record a one-minute video** of the dashboard as a backup, in case the app is asleep or the internet fails.
 
