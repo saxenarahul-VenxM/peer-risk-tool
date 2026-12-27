@@ -255,6 +255,10 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
         st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:", width="stretch",
                   on_click=open_page, args=[True])
     note(f"Latest price: {last_price}. {DISCLAIMER}")
+    # A browser remembers an opened sidebar for good, over the "collapsed" setting above. Forget it, so it starts closed.
+    st.html("""<script>
+        Object.keys(localStorage).filter(key => key.startsWith("stSidebarCollapsed")).forEach(key => localStorage.removeItem(key))
+    </script>""", unsafe_allow_javascript=True)
     st.stop()
 
 # ---------- Page 2: the results
