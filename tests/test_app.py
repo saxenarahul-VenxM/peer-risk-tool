@@ -44,7 +44,8 @@ def test_default_page_uses_stored_results(app, monkeypatch):
     app.run()
     assert not app.exception
     assert app.sidebar.multiselect[0].value == ["KEI", "LATE"]
-    assert len(app.header) == 9  # price, risk, six panels and the sidebar heading; the crisis panel is off
+    assert app.header[0].value == "POLYCAB Limited" and app.session_state["period"] == "1Y"
+    assert len(app.header) == 10  # the company, price, risk, six panels and the sidebar heading; the crisis panel is off
     assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "KEI"] and "Status" not in table  # LATE is only in the skipped list
@@ -183,6 +184,7 @@ def test_price_chart_and_comparison(app):
     assert not app.exception
     assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "My index (2 companies)"]  # chosen for you
     app.session_state["kind"] = "Candles"
+    app.session_state["period"] = "Max"
     app.run()
     assert not app.exception and "since 1 January 2010" in text(app)
     app.session_state["kind"] = "Compare"

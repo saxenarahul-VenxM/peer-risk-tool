@@ -1,4 +1,6 @@
 """Candle files, comparison lines and the own index."""
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -104,11 +106,17 @@ def test_comparison_numbers():
 
 
 def test_two_lines_about_a_company():
-    lines = explain.about("Polycab India Limited", "makes wires", "Electrical Equipment", 106768.4, "16-APR-2019")
-    assert lines == ["**Polycab India Limited** makes wires.",
+    lines = explain.about("The company makes wires.", "Electrical Equipment", 106768.4, "16-APR-2019")
+    assert lines == ["The company makes wires.",
                      "Electrical Equipment · market cap ₹1.07 lakh crore · on NSE since 16 April 2019"]
-    assert explain.about("New Co", None, None, float("nan"), "") == []
-    assert "₹34,950 crore" in explain.about("X", None, "Autos", 34950, "01-JAN-2020")[0]
+    assert explain.about(None, None, float("nan"), "") == []
+    assert "₹34,950 crore" in explain.about(None, "Autos", 34950, "01-JAN-2020")[0]
+
+
+def test_every_overview_says_more_than_one_thing():
+    rows = pd.read_csv(Path(__file__).parents[1] / "src" / "about.csv")
+    assert rows["symbol"].is_unique and len(rows) == 497
+    assert rows["about"].str.match(r"The company .+\. It .+ based in .+\.$").all()
 
 
 def test_comparison_sentence():

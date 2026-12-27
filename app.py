@@ -79,7 +79,7 @@ def load_candles(symbol, version):
 
 @st.cache_data
 def load_about():
-    """What each Nifty 500 company does, in a few words."""
+    """A short overview of each Nifty 500 company."""
     rows = pd.read_csv(Path(__file__).parent / "src" / "about.csv", keep_default_na=False)
     return dict(zip(rows["symbol"], rows["about"]))
 
@@ -259,8 +259,8 @@ saved_peers = load_saved_peers(company, version)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
 
 st.title("Peer Risk Tool")
-for line in explain.about(names[company], load_about().get(company), facts["industry"], facts["market_cap_cr"],
-                          facts["listed_on"]):
+st.header(names[company])
+for line in explain.about(load_about().get(company), facts["industry"], facts["market_cap_cr"], facts["listed_on"]):
     st.markdown(line)
 
 
@@ -341,7 +341,7 @@ own = row[1].multiselect(
     placeholder="Companies from the same industry", select_all=False, filter_mode="contains",
     help="Starts with the peers you chose. Equal weight in each company, every day. A company joins on the first day it has a price.")
 row = st.columns(2)
-period = row[0].segmented_control("Period", list(PERIODS), default="Max", required=True, key="period")
+period = row[0].segmented_control("Period", list(PERIODS), default="1Y", required=True, key="period")
 start = str((pd.Timestamp(last_price) - pd.DateOffset(**PERIODS[period])).date())
 kind = row[1].segmented_control("Show as", ["Compare", "Candles", "Line"], default="Compare", required=True, key="kind")
 if kind == "Compare" and (others or own):
@@ -387,11 +387,18 @@ with st.spinner("Loading results…"):
     else:
         windows = compare_choice(company, tuple(peers), calm, stress, version)
 
+
+def back_button():
+    """At the right edge, and only when the dates were changed."""
+    if dates != default_dates:
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            st.button("Back to the last 5 years", icon=":material/undo:", on_click=set_dates, args=default_dates)
+
+
 st.header("Risk next to the peers")
-if dates != default_dates:
-    st.button("Back to the last 5 years", icon=":material/undo:", on_click=set_dates, args=default_dates)
 if "error" in result:
     st.error(result["error"], icon=":material/error:")
+    back_button()
     st.caption(f"Data last updated {version}. Latest price: {last_price}.")
     st.caption(DISCLAIMER)
     st.stop()
@@ -413,6 +420,7 @@ number(row, "Beta to the Nifty 50", f"{me['beta']:.2f}",
        f"When the Nifty moves 1%, {company} has tended to move about {me['beta']:.2f}%.")
 number(row, "Daily standard deviation", explain.pct(me["std"], 2), "The size of a normal daily swing, up or down.")
 number(row, "Average daily return", explain.pct(me["mean"], 3), "The typical gain or loss on one day.")
+back_button()
 
 if result["suspended"]:
     st.warning(f"{company} has no prices between {result['suspended'][0]} and {result['suspended'][1]}, probably because "

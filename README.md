@@ -38,7 +38,7 @@ Run the tests with:
 1. **Start page.** Choose a company. Its suggested peers, the dates, the optional crisis comparison and the risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
 2. **Results.** What the company does, then its price beside the Nifty 50 and an index of its peers (or on its own, as candles or a line), then the risk panels.
 
-**The price chart** starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
+**The price chart** opens on the last year. "Max" starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
 
 **Compare** the company with up to three indices or peers, and with an index of your own. All lines then start at 100 on the first day they all have a price, 2019 at the earliest.
 
@@ -104,7 +104,7 @@ A few companies start with no suggestions because neither source has an NSE peer
 - **Clear price mistakes are left out of the price chart:** days when the price jumps over 40% and is back the next day. The page says how many.
 - **Candles cover the Nifty 500 only.** Other companies get a line of closing prices since 2019.
 - **An own index also uses hindsight,** because you pick its companies knowing how they did.
-- **The descriptions were written once,** in short form from Yahoo's company profiles, for the Nifty 500 (`src/about.csv`). They do not update themselves.
+- **The company overviews were written once,** in December 2026 and in our own words from Yahoo's company profiles, for the Nifty 500 (`src/about.csv`). They do not update themselves, so figures such as plant capacity get old.
 - **The backtest uses hindsight.** Today's peers are the companies that survived. Those that failed or were delisted are missing, so the results look better than a real investor's would have.
 - **Costs and taxes are ignored.**
 - **Most StockScans lists were rebuilt, not copied.** 93 companies have StockScans' own peer answer. For the rest, the same rule was applied to its screener data. Tested on those 93, the rebuilt list was identical for 89 and differed by one or two peers at the edge for 4, because the two StockScans tools quote slightly different market caps.

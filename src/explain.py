@@ -84,15 +84,15 @@ def backtest_lines(table, capital):
     return lines
 
 
-def about(name, business, industry, market_cap_cr, listed_on):
-    """Two lines about a company: what it does, then its facts. Anything unknown is left out."""
+def about(overview, industry, market_cap_cr, listed_on):
+    """Two texts about a company: its overview, then its facts. Anything unknown is left out."""
     facts = [industry] if industry else []
     if market_cap_cr and market_cap_cr > 0:
         lakh = market_cap_cr >= 100_000  # 1 lakh crore = 100,000 crore
         facts.append(f"market cap ₹{market_cap_cr / 100_000:.2f} lakh crore" if lakh else f"market cap ₹{market_cap_cr:,.0f} crore")
     if listed_on:
         facts.append(f"on NSE since {long_date(datetime.strptime(listed_on, '%d-%b-%Y'))}")
-    return ([f"**{name}** {business}."] if business else []) + ([" · ".join(facts)] if facts else [])
+    return ([overview] if overview else []) + ([" · ".join(facts)] if facts else [])
 
 
 def long_date(day):
