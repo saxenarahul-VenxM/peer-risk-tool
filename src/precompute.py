@@ -84,7 +84,7 @@ def jobs(path=None):
     prices = demergers.adjust(store.load_all_prices(path))
     start, end = default_range(prices[NIFTY].last_valid_index())
     for company in universe["symbol"]:
-        peers, source = suggest_peers(company, saved_by_company.get(company, saved.iloc[:0]), universe)
+        peers, source = suggest_peers(company, lambda symbol: saved_by_company.get(symbol, saved.iloc[:0]), universe)
         columns = [s for s in [company, *peers, NIFTY] if s in prices]
         yield company, peers, source, start, end, prices[columns]
 

@@ -1,4 +1,4 @@
-"""Suggested peers: StockScans when saved, otherwise the nearest companies in the same industry."""
+"""Suggested peers: from StockScans when saved, otherwise from the same industry."""
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -7,8 +7,8 @@ from src import store
 
 STOCKSCANS = "StockScans"
 INDUSTRY_BASED = "industry-based"
-SIZE_LIMIT = 10  # a suggested peer is at most ten times bigger or smaller
-MIN_PEERS = 3  # with fewer than this, the nearest in size are suggested anyway
+SIZE_LIMIT = 0.10  # a suggested peer is at most 10% bigger or smaller
+MIN_PEERS = 3  # with fewer than this, the next nearest in size are suggested too
 
 
 def refresh_industry_tags(path=None):
@@ -65,27 +65,58 @@ def industry_peers(company, universe, limit=10):
     return others.loc[distance.sort_values().index[:limit], "symbol"].tolist()
 
 
-def similar_size(company, peers, saved_peers, universe):
-    """Leave out peers that are far bigger or smaller: a tiny company's risk says little about a large one's."""
+def relative_sizes(company, peers, saved_peers, universe):
+    """Each peer's market cap divided by the company's, nearest in size first. Empty if the company's is unknown."""
     sizes = universe.set_index("symbol")["market_cap_cr"]
-    if not sizes.get(company, 0) > 0:  # its own size is unknown
-        return peers
     saved_sizes = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")["market_cap_cr"]
-    peer_sizes = sizes.reindex(peers).fillna(saved_sizes)
-    # Ratios again: ten times as big and a tenth as big are equally far.
-    distance = np.log(peer_sizes[peer_sizes > 0] / sizes[company]).abs()
-    near = distance[distance <= np.log(SIZE_LIMIT)]
-    if len(near) < MIN_PEERS:
-        near = distance.nsmallest(MIN_PEERS)
-    return [peer for peer in peers if peer in near.index]
+    ratios = sizes.reindex(peers).fillna(saved_sizes) / sizes.get(company, np.nan)
+    ratios = ratios[ratios > 0]
+    # Compare sizes as ratios: half as big and twice as big are equally "near".
+    return ratios.loc[np.log(ratios).abs().sort_values(kind="stable").index]
 
 
-def suggest_peers(company, saved_peers, universe):
-    """Return (symbols, source). The fallback is used only when StockScans gave no peer that trades on the NSE."""
+def nearest_first(company, saved_peers, universe):
+    """Every NSE-listed StockScans peer, nearest in size first; those of unknown size come last."""
     listed = tidy_selection(company, saved_peers["symbol"].dropna())  # BSE-only peers have no symbol
+    return tidy_selection(company, [*relative_sizes(company, listed, saved_peers, universe).index, *listed])
+
+
+def market_leader(company, saved_peers_of, universe):
+    """The biggest company in the industry, or the company itself.
+
+    StockScans lists only the companies nearest in size. So go to the biggest peer, then to the biggest
+    on that one's list, and so on, until nobody is bigger.
+    """
+    while True:
+        saved_peers = saved_peers_of(company)
+        listed = nearest_first(company, saved_peers, universe)
+        ratios = relative_sizes(company, listed, saved_peers, universe)
+        if ratios.empty or ratios.max() <= 1:
+            return company
+        company = ratios.idxmax()
+
+
+def suggest_peers(company, saved_peers_of, universe):
+    """Return (symbols, source): the peers within 10% of the company's size, then the market leader.
+
+    saved_peers_of(symbol) gives the saved StockScans peers of one company. The industry is used only when
+    StockScans gave no peer that trades on the NSE.
+    """
+    saved_peers = saved_peers_of(company)
+    listed, source = nearest_first(company, saved_peers, universe), STOCKSCANS
     if listed:
-        return similar_size(company, listed, saved_peers, universe), STOCKSCANS
-    return similar_size(company, industry_peers(company, universe), saved_peers, universe), INDUSTRY_BASED
+        leader = market_leader(company, saved_peers_of, universe)
+    else:
+        listed, source = industry_peers(company, universe, limit=None), INDUSTRY_BASED
+    ratios = relative_sizes(company, listed, saved_peers, universe)
+    if ratios.empty:  # its own size is unknown, so nothing can be left out
+        return listed, source
+    if source == INDUSTRY_BASED:
+        leader = ratios.idxmax() if ratios.max() > 1 else company
+    near = ratios[(ratios - 1).abs().round(9) <= SIZE_LIMIT]
+    if len(near) < MIN_PEERS:
+        near = ratios[:MIN_PEERS]
+    return tidy_selection(company, [*near.index, leader]), source
 
 
 def tidy_selection(company, chosen):

@@ -8,7 +8,7 @@ import streamlit as st
 
 from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
 from src.clean import clean_prices, last_long_gap, late_starts
-from src.fallback_peers import industry_peers, suggest_peers, tidy_selection
+from src.fallback_peers import industry_peers, nearest_first, suggest_peers, tidy_selection
 from src.guide import GUIDE, METHOD
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
@@ -35,12 +35,13 @@ DISCLAIMER = "For education only. Past risk does not predict future returns. Thi
 st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
-# the method notes at the bottom of the sidebar, and the download button beside the menu.
+# the method notes at the bottom of the sidebar, a large company name, and the download button beside the menu.
 st.html("""<style>
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
     [data-testid="stSidebarUserContent"] > div > .stVerticalBlock {min-height: calc(100vh - 8rem)}
     [data-testid="stLayoutWrapper"]:has(> .st-key-method) {margin-top: auto}
+    .st-key-company_name h2 {font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15}
     .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
 </style>""")
 
@@ -237,15 +238,17 @@ def choose_company():
 
 
 def choose_peers(company, place=st, wrap=True):
-    suggested, _ = suggest_peers(company, load_saved_peers(company, version), universe)
+    suggested, _ = suggest_peers(company, lambda symbol: load_saved_peers(symbol, version), universe)
     suggested = [s for s in suggested if s in names]
-    # The list opens with the suggested peers, then the same industry (nearest in size first), then everyone else.
-    in_order = tidy_selection(company, [*suggested, *industry_peers(company, universe, limit=None), *symbols])
+    # The list opens with the suggested peers, then its other peers and its industry (nearest in size first),
+    # then everyone else.
+    other_peers = [s for s in nearest_first(company, load_saved_peers(company, version), universe) if s in names]
+    in_order = tidy_selection(company, [*suggested, *other_peers, *industry_peers(company, universe, limit=None), *symbols])
     chosen = place.multiselect(
         "Peers", in_order, format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", suggested),
         wrap=wrap, filter_mode="contains", select_all=False,  # so pressing Enter adds one company, not every match
-        help="Suggested peers are a tenth to ten times the company's size, or the three nearest if few are. The list starts with companies from the same industry; type a name to find any other. Press × to remove.")
+        help="Suggested: companies within 10% of its market cap (or the three nearest in size, if fewer are) and the market leader. The list shows its other peers first; type a name to find any company. Press × to remove.")
     return tidy_selection(company, chosen)
 
 
@@ -308,7 +311,8 @@ saved_peers = load_saved_peers(company, version)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
 
 st.title("Peer Risk Tool")
-st.header(names[company])
+with st.container(key="company_name"):
+    st.header(names[company])
 overview = explain.about(load_about().get(company), facts["industry"], facts["market_cap_cr"], facts["listed_on"])
 for line in overview:
     st.markdown(line)

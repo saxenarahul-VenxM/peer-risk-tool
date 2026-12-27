@@ -90,7 +90,7 @@ Everything is stored in one SQLite file, `data/peer_risk.db`. **The dashboard on
 - **Industry-based:** used only when StockScans gives no NSE-listed peer. These are the ten companies closest in size within the same Yahoo industry.
 - **Added by you:** anything you pick yourself.
 
-From these lists, only companies of a similar size are suggested: from a tenth to ten times the market cap. If fewer than three are left, the three nearest in size are suggested instead. You can still add the others yourself.
+From these lists, two kinds are suggested: companies within 10% of the market cap, and the market leader (the biggest in the industry). For most large companies fewer than three are within 10%; then the three nearest in size are suggested. The other peers come next in the list, so you can add them yourself.
 
 A few companies start with no suggestions because neither source has an NSE peer for them. IndiGo is one: no other airline is on NSE's main list. Add peers yourself.
 
