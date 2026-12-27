@@ -75,7 +75,9 @@ def unpack():
 
 def use_packed_copy():
     """Online there is no full database, so read the small copy. Runs on every page load."""
-    if FOLDER.exists() and (store.DB_PATH == UNPACKED or not store.DB_PATH.exists()):
+    # Not "does the file exist": SQLite creates an empty file as soon as anything looks for the database.
+    has_full_database = store.DB_PATH != UNPACKED and store.get_meta("last_update")
+    if FOLDER.exists() and not has_full_database:
         unpack()
 
 

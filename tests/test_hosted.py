@@ -90,3 +90,11 @@ def test_files_stay_as_they_are_on_a_holiday_or_when_yahoo_refuses(folder, monke
     else:
         hosted.refresh()
     assert {file.name: file.read_bytes() for file in hosted.FOLDER.iterdir()} == before
+
+
+def test_an_empty_database_does_not_hide_the_online_copy(folder):
+    os.remove(folder / "peer_risk.db")
+    assert store.get_meta("last_update") is None  # only asking creates an empty file
+    assert (folder / "peer_risk.db").exists()
+    hosted.use_packed_copy()
+    assert store.get_meta("last_update") == "first"
