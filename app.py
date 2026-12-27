@@ -27,7 +27,8 @@ STRATEGIES = {"rebalanced": "Equal weight, rebalanced monthly",
               "buy_and_hold": "Equal weight, buy and hold", "nifty": "Nifty 50"}
 DISCLAIMER = "For education only. Past risk does not predict future returns. This is not investment advice."
 
-st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide")
+st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
+                   initial_sidebar_state="collapsed")
 
 
 # ---------- Reading from storage. "version" is the last update time, so an update clears the cache.
