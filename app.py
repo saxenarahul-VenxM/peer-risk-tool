@@ -31,6 +31,8 @@ DISCLAIMER = "For education only. Past risk does not predict future returns. Thi
 
 st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
+# Grey notes at 12px instead of 14px; Streamlit has no setting for this.
+st.html('<style>[data-testid="stCaptionContainer"] p {font-size: 0.75rem}</style>')
 
 
 # ---------- Reading from storage. "version" is the last update time, so an update clears the cache.
@@ -92,6 +94,11 @@ def number(place, label, value, meaning):
         st.markdown(label)  # unlike a metric's own label, this wraps instead of being cut off
         st.metric(label, value, label_visibility="collapsed")
         st.caption(meaning)
+
+
+def note(text):
+    """A side remark, marked with a star."""
+    st.caption(rf"\* {text}")
 
 
 def cards(count):
@@ -247,7 +254,7 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
             choose_the_rest()
         st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:", width="stretch",
                   on_click=open_page, args=[True])
-    st.caption(f"Latest price: {last_price}. {DISCLAIMER}")
+    note(f"Latest price: {last_price}. {DISCLAIMER}")
     st.stop()
 
 # ---------- Page 2: the results
@@ -286,9 +293,9 @@ def price_chart(history, kind):
 
 def one_day_caption(closes):
     """What the last trading day did. Only one price a day is saved, so there is nothing within the day to show."""
-    st.caption(f"{explain.long_date(closes.index[-1])}: closed at ₹{closes.iloc[-1]:,.2f}, "
-               f"{explain.pct(closes.iloc[-1] / closes.iloc[-2] - 1, 2)} from the trading day before. "
-               "Only one price a day is saved, so moves within a day are not shown.")
+    note(f"{explain.long_date(closes.index[-1])}: closed at ₹{closes.iloc[-1]:,.2f}, "
+         f"{explain.pct(closes.iloc[-1] / closes.iloc[-2] - 1, 2)} from the trading day before. "
+         "Only one price a day is saved, so moves within a day are not shown.")
 
 
 def compare_chart(others, peers, start):
@@ -314,15 +321,15 @@ def compare_chart(others, peers, start):
         table = pd.DataFrame({"total_return": lines.iloc[-1] / 100 - 1})
         st.markdown(explain.comparison(table, company))
         st.table(pd.DataFrame({"Return in one day": table["total_return"].map(explain.pct)}))
-        st.caption(f"From the close on {explain.long_date(lines.index[0])} to the close on "
-                   f"{explain.long_date(lines.index[1])}. Only one price a day is saved, so moves within a day are not shown.")
+        note(f"From the close on {explain.long_date(lines.index[0])} to the close on "
+             f"{explain.long_date(lines.index[1])}. Only one price a day is saved, so moves within a day are not shown.")
         return
     table = compare.comparison_table(lines, company)
     st.markdown(explain.comparison(table, company))
     st.table(pd.DataFrame({
         "Total return": table["total_return"].map(explain.pct),
         f"Correlation with {company}": table["correlation"].map("{:.2f}".format)}))
-    st.caption(f"All lines start at 100 on {explain.long_date(lines.index[0])}.")
+    note(f"All lines start at 100 on {explain.long_date(lines.index[0])}.")
 
 
 st.header("Price")
@@ -349,7 +356,7 @@ else:
         line_chart(closes.index, {company: (closes, BLUE)}, 420, ",.2f", alt=f"Closing price of {company}")
         if period == "1D" and len(closes) == 2:
             one_day_caption(closes)
-        st.caption("No candles are saved for this company, so this is its closing price since 2019, with dividends added back.")
+        note("No candles are saved for this company, so this is its closing price since 2019, with dividends added back.")
     else:
         first = history.index[0]
         errors = candles.price_errors(history)
@@ -360,11 +367,11 @@ else:
         price_chart(candles.weekly(history) if weekly else history, kind)
         if period == "1D" and len(history) == 2:
             one_day_caption(history["Close"])
-        st.caption(f"Prices since {explain.long_date(first)}, the first day Yahoo has."
-                   f"{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
-                   f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}"
-                   f"{''.join(f' The fall on {explain.long_date(date.fromisoformat(day))} is a demerger.' for _, day in split_off)}"
-                   f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
+        note(f"Prices since {explain.long_date(first)}, the first day Yahoo has."
+             f"{' Each candle is one week; choose 1Y or less for daily candles.' if weekly else ''}"
+             f"{' Green: the price rose. Orange: it fell.' if kind == 'Candles' else ''}"
+             f"{''.join(f' The fall on {explain.long_date(date.fromisoformat(day))} is a demerger.' for _, day in split_off)}"
+             f"{f' Days left out because the price is clearly a mistake: {errors.sum()}.' if errors.any() else ''}")
 
 # ---------- Results: stored ones for the suggested peers, a small recalculation for anything else
 
@@ -394,8 +401,8 @@ st.header("Risk next to the peers")
 if "error" in result:
     st.error(result["error"], icon=":material/error:")
     back_button()
-    st.caption(f"Data last updated {version}. Latest price: {last_price}.")
-    st.caption(DISCLAIMER)
+    note(f"Data last updated {version}. Latest price: {last_price}.")
+    note(DISCLAIMER)
     st.stop()
 
 members = result["members"]
@@ -403,8 +410,8 @@ stocks = pd.DataFrame(result["stocks"]).T.loc[members]
 has_peers = len(members) > 1
 average = average_correlation(result["correlation"]) if has_peers else None
 me = stocks.loc[company]
-st.caption(f"Dates actually used: **{result['start']} to {result['end']}** ({result['days']:,} daily returns). "
-           f"Data last updated {version}. Latest price: {last_price}.")
+note(f"Dates actually used: **{result['start']} to {result['end']}** ({result['days']:,} daily returns). "
+     f"Data last updated {version}. Latest price: {last_price}.")
 
 nifty_curve = result["curves"]["nifty"]
 st.info(explain.headline(company, stocks) if has_peers else explain.headline_without_peers(
@@ -426,8 +433,8 @@ if result["suspended"]:
                f"trading was suspended. Everything {'except the Crisis tab ' if crisis_on else 'below '}uses only the dates after that.",
                icon=":material/warning:")
 for symbol, day in demergers.between(members, result["start"], result["end"]):
-    st.caption(f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). Its price fell for "
-               "that reason, so that day's change is left out of the numbers and of the comparison chart.")
+    note(f"{symbol} split off a business on {explain.long_date(date.fromisoformat(day))} (a demerger). Its price fell for "
+         "that reason, so that day's change is left out of the numbers and of the comparison chart.")
 warn_about(result["big_moves"])
 
 risk_tab, correlation_tab, portfolio_tab, backtest_tab, *crisis_tab = st.tabs(
@@ -470,7 +477,7 @@ with risk_tab:
         with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
                                        "Why it was skipped": list(skipped.values())}), hide_index=True)
-            st.caption("Skipped peers are not in any number on this page.")
+            note("Skipped peers are not in any number on this page.")
             # One press goes to the newest company that still leaves enough days to measure risk.
             starts = late_starts(skipped)
             can_join = {peer: day for peer, day in starts.items()
@@ -481,10 +488,10 @@ with risk_tab:
                 st.button(f"Start the dates from {explain.long_date(date.fromisoformat(newest))}", icon=":material/event_repeat:",
                           on_click=set_dates, args=[newest, dates[1]],
                           help="The newest company that can be compared starts here.")
-                st.caption(f"This brings in {', '.join(names[peer] for peer in can_join)}. All numbers then cover only "
-                           f"{sum(used >= newest for used in result['dates']):,} trading days instead of {len(result['dates']):,}.")
+                note(f"This brings in {', '.join(names[peer] for peer in can_join)}. All numbers then cover only "
+                     f"{sum(used >= newest for used in result['dates']):,} trading days instead of {len(result['dates']):,}.")
             if too_new:
-                st.caption(f"Still too new to measure: {', '.join(too_new)}. At least {MIN_DAYS + 1} days of prices are needed.")
+                note(f"Still too new to measure: {', '.join(too_new)}. At least {MIN_DAYS + 1} days of prices are needed.")
     if result["fills"]:
         with st.expander("Short price gaps that were filled", icon=":material/edit_calendar:"):
             for symbol, days in result["fills"].items():
@@ -532,7 +539,7 @@ with correlation_tab:
         st.markdown(explain.sector_vs_market(sector["beta"], sector["correlation"]))
         line_chart(result["dates"], {"Peers (equal weight)": (sector["index"], ORANGE), "Nifty 50": (nifty, GREY)},
                    alt=f"Peer index ends at {sector['index'][-1]:.0f} and the Nifty at {nifty[-1]:.0f}, both from 100")
-        st.caption(f"Both lines start at 100. {company} itself is not in the peer line.")
+        note(f"Both lines start at 100. {company} itself is not in the peer line.")
     else:
         need_a_peer()
 
@@ -541,7 +548,7 @@ with correlation_tab:
 with portfolio_tab:
     if has_peers:
         st.header("5. What if you held them all?")
-        st.caption("Edit the weights. They are scaled to add up to 100%.")
+        note("Edit the weights. They are scaled to add up to 100%.")
         left, right = st.columns([1, 2])
         with left:
             weights = st.data_editor(
@@ -575,7 +582,7 @@ with backtest_tab:
     lakh = {name: ([value / 100_000 for value in values], colour)
             for (name, values), colour in zip(curves.items(), [BLUE, AQUA, GREY] if has_peers else [BLUE, GREY])}
     line_chart(result["dates"], lakh, value_format=".2f", unit=" lakh", alt=f"Growth of ₹1 lakh: {', '.join(curves)}")
-    st.caption("Value of ₹1 lakh (₹100,000) invested on the first day.")
+    note("Value of ₹1 lakh (₹100,000) invested on the first day.")
     days = pd.to_datetime(result["dates"])
     table = pd.DataFrame({name: backtest.summarise(pd.Series(values, days), risk_free) for name, values in curves.items()}).T
     st.table(pd.DataFrame({"Total return": table["total_return"].map(explain.pct),
@@ -586,7 +593,7 @@ with backtest_tab:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")
     if has_peers:
-        st.caption("Today's peers were chosen with hindsight, which flatters the two peer lines.")
+        note("Today's peers were chosen with hindsight, which flatters the two peer lines.")
 
 # ---------- 7. Calm and stress, only if switched on
 
@@ -628,4 +635,4 @@ with st.expander("Method and notes", icon=":material/menu_book:"):
 - **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. Candles are
   corrected for splits only. Saved prices for comparisons begin in 2019.
 """)
-st.caption(DISCLAIMER)
+note(DISCLAIMER)

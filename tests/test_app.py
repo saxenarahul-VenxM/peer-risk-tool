@@ -346,3 +346,13 @@ def test_peer_list_starts_with_the_recommended_companies(app):
     assert set(order[:3]) == {"KEI", "LATE", "NEAR"}  # suggested: the same industry and a similar size
     assert order[3:] == ["SMALL", "AAA", "ALONE"]  # then the rest of the industry, then everyone else
     assert app.main.multiselect[1].value == order[:3]  # only the suggested ones are chosen
+
+
+def test_every_note_starts_with_a_star(app):
+    app.run()
+    notes = [item.value for item in app.caption]
+    starred = [note for note in notes if note.startswith(r"\* ")]
+    assert any("not investment advice" in note for note in starred) and any("Dates actually used" in note for note in starred)
+    assert len(notes) - len(starred) == len(app.metric)  # only the explanations inside the cards have no star
+    button(app, "Start page").click().run()
+    assert [note.startswith(r"\* ") for note in [item.value for item in app.caption]] == [True]
