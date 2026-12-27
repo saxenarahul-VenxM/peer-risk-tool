@@ -519,6 +519,7 @@ def test_both_pages_open_with_the_picture_of_the_exchange(app):
     assert has_block(app, "banner_results")
     app.session_state["opened"] = False
     app.run()
+    assert app.title[0].value == "Risk Tool"
     assert has_block(app, "banner_start") and not app.exception
 
 

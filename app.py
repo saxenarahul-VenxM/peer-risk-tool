@@ -1,4 +1,4 @@
-"""Peer Risk Tool dashboard. It only reads the local database; it never fetches live data."""
+"""Risk Tool dashboard. It only reads the local database; it never fetches live data."""
 from base64 import b64encode
 from datetime import date
 from pathlib import Path
@@ -40,7 +40,7 @@ STRATEGIES = {"rebalanced": "Equal weight, rebalanced monthly",
               "buy_and_hold": "Equal weight, buy and hold", "nifty": "Nifty 50"}
 DISCLAIMER = "For education only. Past risk does not predict future returns. This is not investment advice."
 
-st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
+st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
 # the method notes at the bottom of the sidebar, a large company name on a band with a picture,
@@ -348,7 +348,7 @@ def choose_the_rest():
 if not (st.session_state.get("opened") and st.session_state.get("company")):
     open_page(False)  # if the company was cleared on the results page, wait for Analyse again
     with st.container(key="banner_start"):
-        st.title("Peer Risk Tool")
+        st.title("Risk Tool")
         st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
                     "Choose a company to see its price since listing, its risk, and how it compares.")
     with st.container(border=True):
@@ -378,7 +378,7 @@ facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # s
 
 overview = explain.about(load_about().get(company), facts["industry"], facts["market_cap_cr"], facts["listed_on"])
 with st.container(key="banner_results"):
-    st.title("Peer Risk Tool")
+    st.title("Risk Tool")
     st.header(names[company])
     for line in overview[-1:]:  # the industry, size and listing date
         st.markdown(line)
@@ -887,7 +887,7 @@ def research():
 def preview(blocks):
     boxes = {**{name: PDF_BOXES["index"] for name in INDICES.values()}, **{peer: PDF_BOXES["peer"] for peer in peers},
              company: PDF_BOXES["company"]}
-    pdf = make_pdf(blocks, f"Peer Risk Tool. {DISCLAIMER}", boxes, company)
+    pdf = make_pdf(blocks, f"Risk Tool. {DISCLAIMER}", boxes, company)
     st.download_button("Download", pdf, file_name=f"{company}-risk-{result['end']}.pdf", mime="application/pdf",
                        icon=":material/download:", type="primary", on_click="ignore")
     with st.container(height=600):

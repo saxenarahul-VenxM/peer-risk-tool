@@ -1,4 +1,4 @@
-# Peer Risk Tool
+# Risk Tool
 
 How risky is an Indian listed stock next to its peers, and do they all fall together in a crisis?
 
