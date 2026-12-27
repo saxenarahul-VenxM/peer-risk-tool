@@ -9,7 +9,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src import candles, demergers, guide, precompute, store, universe
+from src import candles, demergers, guide, precompute, report, store, universe
 from src.store import NIFTY
 
 
@@ -395,29 +395,51 @@ def test_guide_explains_every_number_and_the_notes_come_last(app):
     assert missing == []
 
 
-def test_download_has_the_whole_page_and_ends_with_the_guide(app, monkeypatch):
-    offered = []
-    monkeypatch.setattr(st, "download_button", lambda label, data, **options: offered.append((label, data, options)))
+@pytest.fixture
+def pdf_calls(monkeypatch):
+    """What the preview received: the blocks, the finished PDF, the pages shown and the download button's settings."""
+    calls = {"blocks": [], "made": [], "shown": [], "offered": []}
+    make = report.make_pdf
+
+    def spy(blocks, footer):
+        calls["blocks"].append(blocks)
+        calls["made"].append(make(blocks, footer))
+        return calls["made"][-1]
+    monkeypatch.setattr(report, "make_pdf", spy)
+    monkeypatch.setattr(st, "image", lambda images, **_: calls["shown"].append(images))
+    monkeypatch.setattr(st, "download_button", lambda label, data, **options: calls["offered"].append((data, options)))
+    return calls
+
+
+def test_pdf_preview_has_the_whole_page_and_ends_with_the_guide(app, pdf_calls):
     app.session_state["crisis_on"] = True
     app.run()
-    label, data, options = offered[-1]
-    assert not app.exception and label == "Download PDF" and options["file_name"] == "POLYCAB-risk-2026-12-24.pdf"
-    blocks = data.args[0]
-    headings = [content for kind, content in blocks if kind == "heading"]
+    assert not app.exception and not pdf_calls["made"]  # nothing is made before the button is pressed
     numbered = [header.value for header in app.main.header if re.match(r"\d\. ", header.value)]
+    numbers = [metric.value for metric in app.metric[:4]]
+    app.button(key="open_pdf").click().run()
+    assert not app.exception
+    blocks, pdf = pdf_calls["blocks"][0], pdf_calls["made"][0]
+    headings = [content for kind, content in blocks if kind == "heading"]
     assert [heading for heading in headings if re.match(r"\d\. ", heading)] == numbered and len(numbered) == 8
     assert headings[-2:] == ["Guide: what each number means", "Method and notes"]
     main = next(content for kind, content in blocks if kind == "table")
-    assert main["Value"].tolist() == [metric.value for metric in app.metric[:4]]  # the same numbers as on the page
-    pdf = data()
+    assert main["Value"].tolist() == numbers  # the same numbers as on the page
     assert pdf.startswith(b"%PDF") and pdf.count(b"/Type /Page\n") >= 6
-    app.main.multiselect[1].set_value([]).run()  # without peers it still works
-    assert not app.exception and offered[-1][1]().startswith(b"%PDF")
+    offered, options = pdf_calls["offered"][0]
+    assert offered == pdf and len(pdf_calls["shown"][0]) == pdf.count(b"/Type /Page\n")  # every page is shown
+    assert options["file_name"] == "POLYCAB-risk-2026-12-24.pdf"
 
 
-def test_download_with_all_weights_at_zero(app, monkeypatch):
-    offered = []
-    monkeypatch.setattr(st, "download_button", lambda label, data, **options: offered.append(data))
+def test_pdf_preview_without_peers(app, pdf_calls):
+    app.run()
+    app.main.multiselect[1].set_value([]).run()
+    app.button(key="open_pdf").click().run()
+    assert not app.exception and pdf_calls["shown"][0]
+
+
+def test_pdf_preview_with_all_weights_at_zero(app, pdf_calls, monkeypatch):
     monkeypatch.setattr(st, "data_editor", lambda data, **_: data.assign(Weight=0.0))
     app.run()
-    assert not app.exception and offered[-1]().startswith(b"%PDF")
+    app.button(key="open_pdf").click().run()
+    assert not app.exception and pdf_calls["shown"][0]

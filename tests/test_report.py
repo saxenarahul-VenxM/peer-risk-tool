@@ -23,3 +23,9 @@ def test_a_heading_stays_on_the_page_of_its_table(monkeypatch, lines_before):
 def test_bullets_and_italics_are_ready_for_the_pdf():
     assert report.paragraphs("**A.** one\ntwo *three*\n\n- **B:** four\n  five\n- six") == [
         "**A.** one two __three__", "• **B:** four five", "• six"]
+
+
+def test_page_images_shows_every_page():
+    pdf = report.make_pdf([("text", "One."), ("new_page", None), ("text", "Two.")], "Footer")
+    pages = report.page_images(pdf)
+    assert len(pages) == 2 and all(page.height > page.width > 1000 for page in pages)

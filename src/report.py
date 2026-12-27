@@ -5,9 +5,11 @@ The page hands over a list of blocks, in order: [(kind, content), ...]. Each kin
 import io
 import re
 from pathlib import Path
+from threading import Lock
 
 import matplotlib
 import pandas as pd
+import pypdfium2
 from fpdf import FPDF
 from fpdf.enums import TableCellFillMode
 from matplotlib.figure import Figure
@@ -128,6 +130,15 @@ def make_pdf(blocks, footer):
                 pdf.add_page()
         getattr(pdf, f"draw_{kind}")(content)
     return bytes(pdf.output())
+
+
+PDFIUM = Lock()  # the library below can only do one PDF at a time, and several people may use the app
+
+
+def page_images(pdf):
+    """The pages as pictures for the preview: these fit any screen, which PDF viewers on a phone do not."""
+    with PDFIUM, pypdfium2.PdfDocument(pdf) as document:
+        return [page.render(scale=2).to_pil() for page in document]
 
 
 def paragraphs(markdown):

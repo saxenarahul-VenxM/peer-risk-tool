@@ -1,6 +1,5 @@
 """Peer Risk Tool dashboard. It only reads the local database; it never fetches live data."""
 from datetime import date
-from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -15,7 +14,7 @@ from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
 from src.portfolio import portfolio_risk
 from src.precompute import MIN_DAYS, analyse, default_range
-from src.report import make_pdf
+from src.report import make_pdf, page_images
 from src.sector import sector_returns
 
 # These steps are readable on both the light and the dark page.
@@ -712,7 +711,7 @@ with st.sidebar:
         st.markdown(METHOD)
 note(DISCLAIMER)
 
-# ---------- The same research as a PDF. It is only drawn when the button is pressed.
+# ---------- The same research as a PDF. It is only made when the button is pressed.
 
 
 def growth(symbol):
@@ -802,7 +801,15 @@ def research():
     return [*blocks, ("heading", "Method and notes"), ("text", METHOD)]
 
 
+@st.dialog("Preview", width="medium")
+def preview(blocks):
+    pdf = make_pdf(blocks, f"Peer Risk Tool. {DISCLAIMER}")
+    st.download_button("Download", pdf, file_name=f"{company}-risk-{result['end']}.pdf", mime="application/pdf",
+                       icon=":material/download:", type="primary", on_click="ignore")
+    with st.container(height=600):
+        st.image(page_images(pdf), width="stretch")
+
+
 with st.container(key="download"):  # beside the three dots; Streamlit does not allow own items inside that menu
-    st.download_button("Download PDF", partial(make_pdf, research(), f"Peer Risk Tool. {DISCLAIMER}"),
-                       file_name=f"{company}-risk-{result['end']}.pdf", mime="application/pdf",
-                       icon=":material/download:", on_click="ignore")
+    if st.button("Download PDF", icon=":material/download:", key="open_pdf"):
+        preview(research())
