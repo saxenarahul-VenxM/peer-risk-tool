@@ -44,8 +44,9 @@ st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", la
                    initial_sidebar_state="collapsed")
 # Streamlit has no setting for these: grey notes at 12px instead of 14px, headings that open on a click not faded,
 # the method notes at the bottom of the sidebar, a large company name on a band with a picture,
-# the peers switch after its text, the download button beside the menu, and the colours of the chosen peers and indices.
-PICTURE = b64encode((Path(__file__).parent / "src" / "banner.svg").read_bytes()).decode()
+# the seal in the page's margin (below the text on a phone), the peers switch after its text,
+# the download button beside the menu, and the colours of the chosen peers and indices.
+PICTURE, SEAL = [b64encode((Path(__file__).parent / "src" / name).read_bytes()).decode() for name in ("banner.svg", "seal.svg")]
 st.html("""<style>
     [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
     [data-testid="stExpander"] summary {opacity: 1}
@@ -61,7 +62,10 @@ st.html("""<style>
     .st-key-download {position: fixed; top: 0.6rem; right: 4rem; width: auto; z-index: 999990}
     [data-testid="stMultiSelect"] [data-tag] {background-color: #945708}
     [data-testid="stMultiSelect"] [data-tag][aria-label^="Nifty"] {background-color: #6e635a}
-</style>""".replace("PICTURE", PICTURE))
+    [data-testid="stMainBlockContainer"]::after {content: ""; position: fixed; right: 0.75rem; bottom: 0.75rem; width: 4.5rem; height: 4.5rem;
+        background: url("data:image/svg+xml;base64,SEAL") center / contain no-repeat; pointer-events: none}
+    @media (max-width: 800px) {[data-testid="stMainBlockContainer"]::after {position: static; display: block; margin: 1rem 0 0 auto}}
+</style>""".replace("PICTURE", PICTURE).replace("SEAL", SEAL))
 
 
 # ---------- Reading from storage. "version" is the last update time, so an update clears the cache.

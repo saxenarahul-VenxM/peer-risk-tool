@@ -1,4 +1,5 @@
 """Run the real dashboard page against a small made-up database."""
+from base64 import b64encode
 import json
 import re
 import tomllib
@@ -552,3 +553,12 @@ def test_the_theme_file_and_the_page_use_the_same_boxes():
     page = (Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8")
     for colour in ("blue", "orange", "gray"):
         assert f'"{theme[colour + "BackgroundColor"]}"' in page
+
+
+@pytest.mark.parametrize("opened", [False, True])
+def test_both_pages_show_the_seal(app, opened):
+    app.session_state["opened"] = opened
+    app.run()
+    style = "".join(item.proto.body for item in app.get("html"))
+    seal = b64encode((Path(report.__file__).with_name("seal.svg")).read_bytes()).decode()
+    assert not app.exception and style.count(seal) == 1

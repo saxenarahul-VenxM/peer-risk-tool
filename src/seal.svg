@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -26 52 52"><g fill="none" stroke="#cdacb7">
+<circle r="25" stroke-width="1.4"/><circle r="22.5" stroke-width=".7"/><circle r="13.6" stroke-width=".7"/>
+<path d="M-6-8H7M-6-3H7M-5-8C5-8 5 2-5 2L4 10" stroke-width="2"/><path id="arc" d="M-15.6 0A15.6 15.6 0 0 1 15.6 0" stroke="none"/></g>
+<text fill="#cdacb7" font-family="Georgia,serif" font-size="6.2" font-weight="700" letter-spacing=".9" text-anchor="middle"><textPath href="#arc" startOffset="50%">RISK TOOL</textPath></text></svg>
