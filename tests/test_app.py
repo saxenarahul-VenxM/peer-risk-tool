@@ -298,7 +298,7 @@ def test_nothing_is_said_twice(app):
     labels = [metric.label for metric in app.metric]
     assert labels[:4] == ["Yearly swing (standard deviation)", "Biggest fall (maximum drawdown)",
                           "Distance from the peak", "Beta to the Nifty 50"] and len(labels) == 7
-    assert [box.label for box in app.main.expander][-1] == "Method and notes" and "Sharpe ratio" in text(app)
+    assert [box.label for box in app.sidebar.expander][-1] == "Method and notes" and "Sharpe ratio" in text(app)
     assert not any("Covariance" in box.label for box in app.expander) and "₹100,000 became" not in text(app)
     middle = re.search(r"a year, against a middle value of ([\d.]+%)", text(app))
     chart = next(chart.proto.spec for chart in app.get("plotly_chart") if "Middle value" in chart.proto.spec)
@@ -368,3 +368,14 @@ def test_regression_tab_agrees_with_the_beta_card(app):
     assert table.loc["Move for each 1% in the peers", "Nifty 50 only"] == "–"
     app.main.multiselect[1].set_value([]).run()  # without peers, only the Nifty is left
     assert not app.exception and app.tabs[2].table[0].value.columns.tolist() == ["Nifty 50 only"]
+
+
+def test_what_opens_on_a_click_is_plain_text_without_a_box(app):
+    store.write_rows("DELETE FROM prices WHERE symbol = ? AND date = ?", [("KEI", "2024-05-08")])
+    precompute.precompute_all()
+    st.cache_data.clear()
+    app.run()
+    gaps = next(box for box in app.main.expander if "without a price" in box.label)
+    assert "KEI:** Yahoo has no price for 8 May 2024" in gaps.markdown[0].value
+    assert {box.proto.type for box in app.expander} == {gaps.proto.COMPACT}
+    assert "Method and notes" not in [box.label for box in app.main.expander]

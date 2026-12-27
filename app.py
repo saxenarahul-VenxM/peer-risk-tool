@@ -32,8 +32,11 @@ DISCLAIMER = "For education only. Past risk does not predict future returns. Thi
 
 st.set_page_config(page_title="Peer Risk Tool", page_icon=":material/monitoring:", layout="wide",
                    initial_sidebar_state="collapsed")
-# Grey notes at 12px instead of 14px; Streamlit has no setting for this.
-st.html('<style>[data-testid="stCaptionContainer"] p {font-size: 0.75rem}</style>')
+# Streamlit has no setting for these: grey notes at 12px instead of 14px, and headings that open on a click not faded.
+st.html("""<style>
+    [data-testid="stCaptionContainer"] p {font-size: 0.75rem}
+    [data-testid="stExpander"] summary {opacity: 1}
+</style>""")
 
 
 # ---------- Reading from storage. "version" is the last update time, so an update clears the cache.
@@ -258,7 +261,7 @@ def choose_crisis():
 
 def choose_the_rest():
     dates = choose_dates()
-    with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:"):
+    with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:", type="compact"):
         return dates, *choose_crisis()
 
 
@@ -500,7 +503,7 @@ with risk_tab:
         "Market cap (₹ crore)": st.column_config.NumberColumn(format="localized",
                                                               help="Company size. 1 crore = 10 million.")})
     if skipped:
-        with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]"):
+        with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]", type="compact"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
                                        "Why it was skipped": list(skipped.values())}), hide_index=True)
             note("Skipped peers are not in any number on this page.")
@@ -519,9 +522,10 @@ with risk_tab:
             if too_new:
                 note(f"Still too new to measure: {', '.join(too_new)}. At least {MIN_DAYS + 1} days of prices are needed.")
     if result["fills"]:
-        with st.expander("Short price gaps that were filled", icon=":material/edit_calendar:"):
+        with st.expander("Days without a price, and what was used", icon=":material/edit_calendar:", type="compact"):
             for symbol, days in result["fills"].items():
-                st.write(f"**{symbol}:** last known price carried forward on {', '.join(days)}")
+                missing = ", ".join(explain.long_date(date.fromisoformat(day)) for day in days)
+                st.markdown(f"**{symbol}:** Yahoo has no price for {missing}, so the last price before it is used.")
 
     # ---------- 2. Standard deviation
 
@@ -670,12 +674,12 @@ if crisis_on:
                     heatmap(window["matrix"], windows["members"],
                             f"{title} correlation heatmap, average {window['average']:.2f}", colour_bar=False)
             if windows["skipped"]:
-                with st.expander(f"{len(windows['skipped'])} not included here, and why", icon=":material/block:"):
+                with st.expander(f"{len(windows['skipped'])} not included here, and why", icon=":material/block:", type="compact"):
                     st.dataframe(pd.DataFrame(windows["skipped"].items(), columns=["Company", "Why"]), hide_index=True)
 
 # ---------- What the numbers mean, once, for anyone who wants it
 
-with st.expander("Method and notes", icon=":material/menu_book:"):
+with st.sidebar.expander("Method and notes", icon=":material/menu_book:", type="compact"):
     st.markdown(f"""
 - **Yearly swing:** the standard deviation of daily returns, × √{TRADING_DAYS} trading days.
 - **Beta:** how far a stock tends to move when the Nifty 50 moves 1%. Above 1 means bigger moves than the market.
