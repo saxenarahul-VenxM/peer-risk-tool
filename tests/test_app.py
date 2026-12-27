@@ -45,8 +45,10 @@ def test_default_page_uses_stored_results(app, monkeypatch):
     assert not app.exception
     assert app.sidebar.multiselect[0].value == ["KEI", "LATE"]
     assert len(app.header) == 10  # price, risk, seven panels and the sidebar heading
-    assert "industry-based" in text(app) and "This is not investment advice" in text(app)
-    assert app.dataframe[0].value["Status"].tolist() == ["Used", "Used", "Skipped"]
+    assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
+    table = app.dataframe[0].value
+    assert table["Symbol"].tolist() == ["POLYCAB", "KEI"] and "Status" not in table  # LATE is only in the skipped list
+    assert any("red" in box.label and "1 skipped, and why" in box.label for box in app.expander)
     assert "too late for this date range" in str(app.dataframe[1].value["Why it was skipped"].tolist())
 
 
@@ -84,7 +86,7 @@ def test_other_company_dates_and_rate(app):
     assert not app.exception and "may not have been listed yet" in text(app)
     app.sidebar.selectbox[0].set_value("POLYCAB").run()
     app.sidebar.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
-    assert not app.exception and app.dataframe[0].value["Status"].tolist() == ["Used"] * 3
+    assert not app.exception and len(app.dataframe[0].value) == 3
     app.sidebar.date_input[0].set_value((pd.Timestamp("2026-12-01").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and "usable prices" in text(app)
 

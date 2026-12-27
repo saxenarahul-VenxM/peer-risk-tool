@@ -241,7 +241,6 @@ with st.sidebar:
     company = choose_company()
     peers, dates, stress, calm, risk_free = choose_the_rest(company)
 saved_peers = load_saved_peers(company, version)
-suggested, source = suggest_peers(company, saved_peers, universe)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
 
 st.title("Peer Risk Tool")
@@ -393,17 +392,14 @@ with risk_tab:
     by_symbol = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")
     yahoo_cap = universe.set_index("symbol")["market_cap_cr"]
 
-    if source == "industry-based" and suggested:
-        st.info("StockScans gives no NSE-listed peers for this company, so these suggestions are **industry-based**: "
-                "the companies closest in size within the same Yahoo industry.", icon=":material/info:")
     if not peers:
         st.info("No peers chosen. Add companies in the sidebar to compare.", icon=":material/info:")
 
     rows = []
-    for item in [company, *peers]:
+    for item in [company, *(peer for peer in peers if peer not in skipped)]:
         details = by_symbol.loc[item] if item in by_symbol.index else None
         rows.append({
-            "Symbol": item, "Name": names[item], "Status": "Skipped" if item in skipped else "Used",
+            "Symbol": item, "Name": names[item],
             "Annualised std dev": stocks["annual_std"].get(item, float("nan")) * 100,
             "Beta": stocks["beta"].get(item),
             "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
@@ -422,7 +418,7 @@ with risk_tab:
                "Market cap is company size. Debt to equity is borrowed money per rupee of owners' money; "
                "a dash means it is not available.")
     if skipped:
-        with st.expander(f"{len(skipped)} skipped, and why", icon=":material/block:"):
+        with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
                                        "Why it was skipped": list(skipped.values())}), hide_index=True)
             st.caption("Skipped peers are not in any number on this page.")
