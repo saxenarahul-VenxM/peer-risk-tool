@@ -332,17 +332,22 @@ industry = industry.sort_values("market_cap_cr", ascending=False)["symbol"]
 row = st.columns(2)
 others = row[0].multiselect(
     "Compare with an index or a peer", [*INDICES, *peers], format_func=label, max_selections=3, key=f"compare_{company}",
+    default=[store.NIFTY],
     placeholder="Nifty 50, Nifty Bank, a peer…", select_all=False, filter_mode="contains",
     help="Up to three. Peers are the ones chosen in the sidebar.")
 own = row[1].multiselect(
-    "Build my own index", tidy_selection(company, [*peers, *industry]), format_func=label, key=f"own_{company}",
+    "Build my own index", tidy_selection(company, [*peers, *industry]), format_func=label,
+    default=peers, key=f"own_{company}_{'_'.join(peers)}",  # a new choice of peers fills it again
     placeholder="Companies from the same industry", select_all=False, filter_mode="contains",
-    help="Equal weight in each company, every day. A company joins on the first day it has a price.")
+    help="Starts with the peers you chose. Equal weight in each company, every day. A company joins on the first day it has a price.")
 row = st.columns(2)
 period = row[0].segmented_control("Period", list(PERIODS), default="Max", required=True, key="period")
 start = str((pd.Timestamp(last_price) - pd.DateOffset(**PERIODS[period])).date())
-if others or own:
+kind = row[1].segmented_control("Show as", ["Compare", "Candles", "Line"], default="Compare", required=True, key="kind")
+if kind == "Compare" and (others or own):
     compare_chart(others, own, start)
+elif kind == "Compare":
+    st.info("Choose an index or a company above to compare with, or show the price as candles or a line.", icon=":material/info:")
 else:
     history = load_candles(company, version)
     if history is None:
@@ -353,7 +358,6 @@ else:
             one_day_caption(closes)
         st.caption("No candles are saved for this company, so this is its closing price since 2019, with dividends added back.")
     else:
-        kind = row[1].segmented_control("Show as", ["Candles", "Line"], default="Candles", required=True, key="kind")
         first = history.index[0]
         errors = candles.price_errors(history)
         history = history[~errors]
@@ -442,32 +446,34 @@ with risk_tab:
         rows.append({
             "Symbol": item, "Name": names[item],
             "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
-            "Annualised std dev": stocks["annual_std"].get(item, float("nan")) * 100,
             "Beta": stocks["beta"].get(item)})
     table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})
     st.dataframe(table, hide_index=True, height="content", placeholder="–", column_config={
         "Symbol": st.column_config.TextColumn(pinned=True, width=125),
-        "Annualised std dev": st.column_config.NumberColumn("Std dev (yearly)", format="%.1f%%",
-                                                            help="Size of normal swings over a year."),
         "Beta": st.column_config.NumberColumn(format="%.2f", help="Move for each 1% move in the Nifty 50."),
         "Market cap (₹ crore)": st.column_config.NumberColumn(format="localized",
                                                               help="Company size. 1 crore = 10 million.")})
-    st.caption("A higher standard deviation means bigger swings. A beta above 1 means bigger moves than the market. "
+    st.caption("A beta above 1 means bigger moves than the market. "
                "Market cap is company size.")
     if skipped:
         with st.expander(f":red-badge[:material/block: {len(skipped)} skipped, and why]"):
             st.dataframe(pd.DataFrame({"Company": [names.get(item, item) for item in skipped],
                                        "Why it was skipped": list(skipped.values())}), hide_index=True)
             st.caption("Skipped peers are not in any number on this page.")
-            # Leave out companies so new that too few days would remain to measure risk.
-            starts = {day: peer for peer, day in late_starts(skipped).items()
-                      if sum(used >= day for used in result["dates"]) > MIN_DAYS}
-            if starts:
-                oldest = min(starts)
-                st.button(f"Start the dates from {explain.long_date(date.fromisoformat(oldest))}", icon=":material/event_repeat:",
-                          on_click=set_dates, args=[oldest, dates[1]],
-                          help="The oldest of these companies starts here. All numbers then cover a shorter period.")
-                st.caption(f"This brings in {names[starts[oldest]]}, the oldest company in this list.")
+            # One press goes to the newest company that still leaves enough days to measure risk.
+            starts = late_starts(skipped)
+            can_join = {peer: day for peer, day in starts.items()
+                        if sum(used >= day for used in result["dates"]) > MIN_DAYS}
+            too_new = [names[peer] for peer in starts if peer not in can_join]
+            if can_join:
+                newest = max(can_join.values())
+                st.button(f"Start the dates from {explain.long_date(date.fromisoformat(newest))}", icon=":material/event_repeat:",
+                          on_click=set_dates, args=[newest, dates[1]],
+                          help="The newest company that can be compared starts here.")
+                st.caption(f"This brings in {', '.join(names[peer] for peer in can_join)}. All numbers then cover only "
+                           f"{sum(used >= newest for used in result['dates']):,} trading days instead of {len(result['dates']):,}.")
+            if too_new:
+                st.caption(f"Still too new to measure: {', '.join(too_new)}. At least {MIN_DAYS + 1} days of prices are needed.")
     if result["fills"]:
         with st.expander("Short price gaps that were filled", icon=":material/edit_calendar:"):
             for symbol, days in result["fills"].items():

@@ -4,7 +4,7 @@ How risky is an Indian listed stock next to its peers, and do they all fall toge
 
 Pick any company on the NSE. The dashboard fills in its peers, lets you add or remove them, and shows seven panels:
 
-1. **Peer table:** size, yearly swing and beta
+1. **Peer table:** size and beta
 2. **Standard deviation:** who swings the most
 3. **Correlation heatmap:** who moves with whom
 4. **Sector line:** the peers as one index, against the Nifty 50
@@ -36,13 +36,13 @@ Run the tests with:
 ## The two pages
 
 1. **Start page.** Choose a company. Its suggested peers, the dates, the optional crisis comparison and the risk-free rate then appear; change them if you like and press Analyse. The same inputs stay in the sidebar of the next page, which starts closed: open it with the arrows at the top left.
-2. **Results.** What the company does, then its price as candles or a line, then the risk panels.
+2. **Results.** What the company does, then its price beside the Nifty 50 and an index of its peers (or on its own, as candles or a line), then the risk panels.
 
 **The price chart** starts on the first day Yahoo has, which can be later than the listing date for old companies. Prices are corrected for splits, not dividends. Beyond about a year, each candle is one week.
 
 **Compare** the company with up to three indices or peers, and with an index of your own. All lines then start at 100 on the first day they all have a price, 2019 at the earliest.
 
-**Your own index** holds an equal weight in each company you pick, reset every day. A company joins on the first day it has a return.
+**Your own index** starts with the peers you chose, and you can change it. It holds an equal weight in each company you pick, reset every day. A company joins on the first day it has a return.
 
 ## The method in plain English
 

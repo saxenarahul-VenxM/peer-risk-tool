@@ -73,7 +73,7 @@ def test_peers_can_be_removed_and_added(app):
     assert not app.exception
     table = app.dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
-    assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Annualised std dev", "Beta"]
+    assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Beta"]
     app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception and "No peers chosen" in text(app)
 
@@ -180,16 +180,19 @@ def test_price_chart_and_comparison(app):
     days = pd.bdate_range("2010-01-01", "2026-12-24")
     candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0}, index=days))
     app.run()
-    assert not app.exception and "since 1 January 2010" in text(app)
-    app.main.multiselect[0].set_value([NIFTY, "KEI"]).run()
     assert not app.exception
-    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI"]
-    app.main.multiselect[1].set_value(["KEI", "LATE"]).run()  # an own index, with one company that listed later
+    assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "My index (2 companies)"]  # chosen for you
+    app.session_state["kind"] = "Candles"
+    app.run()
+    assert not app.exception and "since 1 January 2010" in text(app)
+    app.session_state["kind"] = "Compare"
+    app.main.multiselect[0].set_value([NIFTY, "KEI"]).run()
     assert not app.exception
     assert app.table[0].value.index.tolist() == ["POLYCAB", "Nifty 50", "KEI", "My index (2 companies)"]
 
 
 def test_a_company_without_candles_still_has_a_line(app):
+    app.session_state["kind"] = "Candles"
     app.run()
     assert not app.exception and "No candles are saved" in text(app)
 
@@ -210,12 +213,21 @@ def test_peers_that_are_not_on_nse_are_not_mentioned(app):
     assert not app.exception and app.dataframe[1].value["Company"].tolist() == ["LATE Limited"]
 
 
-def test_dates_can_start_where_the_oldest_skipped_company_starts(app):
+def test_one_press_brings_in_every_company_that_can_be_compared(app):
+    # A newer company, and one so new that nothing can be measured from its few days.
+    days = pd.bdate_range("2019-01-01", "2026-12-24").strftime("%Y-%m-%d")
+    store.write_rows("DELETE FROM prices WHERE symbol = 'ALONE' AND date < ?", [("2026-01-01",)])
+    store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, ?)", [("TINY", "TINY Limited")])
+    store.write_rows("INSERT INTO prices VALUES (?, ?, ?)",
+                     [("TINY", day, 100 + i % 7) for i, day in enumerate(days) if day > "2026-12-01"])
     app.run()
+    app.sidebar.multiselect[0].set_value(["KEI", "LATE", "ALONE", "TINY"]).run()
     assert not any("Back to" in item.label for item in app.button)
-    button(app, "Start the dates from 2 June 2025").click().run()
-    assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI", "LATE"]
-    assert str(app.sidebar.date_input[0].value[0]) == "2025-06-02"
+    assert "too new" in text(app) and "TINY Limited" in text(app)
+    button(app, "Start the dates from 1 January 2026").click().run()
+    assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI", "LATE", "ALONE"]
+    assert not any("Start the dates" in item.label for item in app.button)  # nothing is left to press for
+    assert str(app.sidebar.date_input[0].value[0]) == "2026-01-01"
     button(app, "Back to").click().run()
     assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI"]
 
@@ -240,11 +252,21 @@ def test_short_periods(app):
     assert list(app.get("button_group")[0].options)[:3] == ["1D", "3M", "6M"]
     for period in ["1D", "3M", "6M"]:
         app.session_state["period"] = period
-        app.session_state["compare_POLYCAB"] = []
+        app.session_state["kind"] = "Line"
         app.run()
         assert not app.exception
         assert ("from the trading day before" in text(app)) == (period == "1D")
-        app.session_state["compare_POLYCAB"] = ["KEI"]
+        app.session_state["kind"] = "Compare"
         app.run()
         assert not app.exception and "days of prices in common" not in text(app)
         assert ("Yearly swing" in app.table[0].value) == (period != "1D")
+
+
+def test_own_index_follows_the_chosen_peers(app):
+    app.run()
+    assert app.main.multiselect[0].value == [NIFTY] and app.main.multiselect[1].value == ["KEI", "LATE"]
+    app.sidebar.multiselect[0].set_value(["KEI"]).run()
+    assert not app.exception and app.main.multiselect[1].value == ["KEI"]
+    app.main.multiselect[0].set_value([])
+    app.main.multiselect[1].set_value([]).run()
+    assert not app.exception and "Choose an index or a company above" in text(app)
