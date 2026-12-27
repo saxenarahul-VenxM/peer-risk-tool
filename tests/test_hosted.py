@@ -1,9 +1,9 @@
-"""The small Nifty 500 copy that goes online."""
+"""The small Nifty 500 copy that goes online, and its daily update."""
 import os
 
 import pytest
 
-from src import hosted, store
+from src import fetch_prices, hosted, store
 from src.store import NIFTY
 
 
@@ -11,50 +11,82 @@ from src.store import NIFTY
 def folder(tmp_path, monkeypatch):
     """A full database: BIG is in the Nifty 500, PEER is its peer, OTHER is neither."""
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "peer_risk.db")
-    monkeypatch.setattr(hosted, "PACKED", tmp_path / "nifty500.db.gz")
+    monkeypatch.setattr(hosted, "FOLDER", tmp_path / "online")
+    monkeypatch.setattr(hosted, "UNPACKED", tmp_path / "online.db")
     store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, ?)", [(s, s) for s in ("BIG", "PEER", "OTHER")])
     store.write_rows("INSERT INTO index_members VALUES (?)", [("BIG",), ("NOTLISTED",)])
-    store.write_rows("INSERT INTO prices VALUES (?, '2024-01-01', 10)", [(s,) for s in ("BIG", "PEER", "OTHER", NIFTY)])
+    store.write_rows("INSERT INTO prices VALUES (?, ?, 10.5)",
+                     [(s, day) for s in ("BIG", "PEER", "OTHER", NIFTY) for day in ("2024-01-01", "2024-01-02")
+                      if (s, day) != ("PEER", "2024-01-01")])
     store.write_rows("INSERT INTO peers (company, rank, peer_key, peer_name, symbol) VALUES (?, 1, ?, ?, ?)",
-                     [("BIG", "PEER", "PEER", "PEER"), ("OTHER", "PEER", "PEER", "PEER")])
+                     [("BIG", "500001", "PEER", "PEER"), ("BIG", "500002", "Unlisted", None),
+                      ("OTHER", "PEER", "PEER", "PEER")])
     store.write_rows("INSERT INTO skipped_peers VALUES (?, 'X', 'why')", [("BIG",), ("OTHER",)])
     for company in ("BIG", "PEER", "OTHER"):
         store.save_group(company, {"peers": ["PEER"] if company == "BIG" else []})
     store.set_meta("last_update", "first")
+    store.set_meta("last_price_date", "2024-01-02")
+    hosted.pack()
     return tmp_path
 
 
 def names(table, column):
-    return sorted(store.read_table(f"SELECT {column} AS c FROM {table}")["c"])
+    return sorted(store.read_table(f"SELECT DISTINCT {column} AS c FROM {table}")["c"])
+
+
+def answer_with(monkeypatch, new_prices, missing=()):
+    """Stand in for Yahoo: save these (symbol, date, price) rows and report these symbols as missing."""
+    def update_prices(symbols, path=None):
+        assert sorted(symbols) == ["BIG", "PEER"]
+        store.write_rows("INSERT OR REPLACE INTO prices VALUES (?, ?, ?)", new_prices)
+        return list(missing)
+    monkeypatch.setattr(fetch_prices, "update_prices", update_prices)
 
 
 def test_small_copy_keeps_index_companies_and_their_peers(folder):
-    hosted.pack()
     os.remove(folder / "peer_risk.db")
     hosted.use_packed_copy()
-    assert names("group_metrics", "company") == ["BIG"]
+    assert names("index_members", "symbol") == ["BIG"]
     assert names("universe", "symbol") == ["BIG", "PEER"]
     assert names("prices", "symbol") == ["BIG", "PEER", NIFTY]
     assert names("peers", "company") == names("skipped_peers", "company") == ["BIG"]
+    assert names("peers", "peer_key") == ["500001", "500002"]
+    assert store.read_table("SELECT * FROM peers WHERE symbol IS NULL")["peer_name"].tolist() == ["Unlisted"]
+    assert len(store.read_table("SELECT * FROM prices WHERE symbol = 'PEER'")) == 1  # the gap stays a gap
+    assert store.load_prices(["BIG"])["BIG"].tolist() == [10.5, 10.5]
     assert store.get_meta("last_update") == "first"
 
 
 def test_the_full_database_is_used_when_it_exists(folder):
-    hosted.pack()
     hosted.use_packed_copy()
     assert store.DB_PATH == folder / "peer_risk.db" and len(names("universe", "symbol")) == 3
 
 
-def test_a_newer_upload_replaces_the_unpacked_copy(folder):
-    hosted.pack()
-    full = (folder / "peer_risk.db").read_bytes()
+def test_daily_update_adds_the_new_day_and_the_open_app_sees_it(folder, monkeypatch):
+    answer_with(monkeypatch, [(s, "2024-01-03", 11) for s in ("BIG", NIFTY)])
     os.remove(folder / "peer_risk.db")
+    hosted.use_packed_copy()  # the app is already open on the old copy
+    hosted.refresh()
+    os.utime(hosted.FOLDER / "meta.csv", (2_000_000_000, 2_000_000_000))
     hosted.use_packed_copy()
-    (folder / "peer_risk.db").write_bytes(full)
-    store.DB_PATH = folder / "peer_risk.db"
-    store.set_meta("last_update", "second")
-    hosted.pack()
-    os.utime(hosted.PACKED, (2_000_000_000, 2_000_000_000))
-    os.remove(folder / "peer_risk.db")
-    hosted.use_packed_copy()
-    assert store.get_meta("last_update") == "second"
+    assert store.get_meta("last_price_date") == "2024-01-03" and store.get_meta("last_update") != "first"
+    assert store.load_prices(["BIG"])["BIG"].tolist() == [10.5, 10.5, 11]
+
+
+def test_daily_update_never_touches_the_full_database(folder, monkeypatch):
+    before = (folder / "peer_risk.db").read_bytes()
+    answer_with(monkeypatch, [(NIFTY, "2024-01-03", 11)])
+    hosted.refresh()
+    assert (folder / "peer_risk.db").read_bytes() == before
+
+
+@pytest.mark.parametrize("missing", [[], [NIFTY]])
+def test_files_stay_as_they_are_on_a_holiday_or_when_yahoo_refuses(folder, monkeypatch, missing):
+    before = {file.name: file.read_bytes() for file in hosted.FOLDER.iterdir()}
+    answer_with(monkeypatch, [("BIG", "2024-01-03", 11)] if missing else [], missing)
+    if missing:
+        with pytest.raises(SystemExit):
+            hosted.refresh()
+    else:
+        hosted.refresh()
+    assert {file.name: file.read_bytes() for file in hosted.FOLDER.iterdir()} == before

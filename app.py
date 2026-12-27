@@ -33,8 +33,9 @@ def load_universe(version):
 
 @st.cache_data
 def load_companies(version):
-    """Companies with stored results. The small online copy has these only for the Nifty 500."""
-    return store.read_table("SELECT company FROM group_metrics ORDER BY company")["company"].tolist()
+    """Companies with stored results. The online copy stores none, and lists its Nifty 500 companies instead."""
+    stored = store.read_table("SELECT company FROM group_metrics ORDER BY company")["company"].tolist()
+    return stored or store.read_table("SELECT symbol FROM index_members ORDER BY symbol")["symbol"].tolist()
 
 
 @st.cache_data
@@ -132,7 +133,8 @@ def as_dates(window):
 
 # ---------- Inputs
 
-hosted.use_packed_copy()
+with st.spinner("Loading the latest prices…"):
+    hosted.use_packed_copy()
 version = store.get_meta("last_update")
 if not version:
     st.error("No data yet. Run `python -m src.update` first, then reload this page.")

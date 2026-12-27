@@ -1,58 +1,109 @@
-"""Make the small database that goes online:  python -m src.hosted
+"""The small copy that goes online: the Nifty 500 companies and the peers they use, as text files.
 
-GitHub refuses files over 100 MB, so the online copy holds the Nifty 500 companies and the peers they
-use, compressed. The dashboard unpacks it when the full database is not there.
+    python -m src.hosted           make the copy from the full database
+    python -m src.hosted update    add the newest closing prices to the copy (GitHub runs this every trading day)
+
+Text, because Git stores only what changed in a text file. A database file would be stored whole every day.
+The dashboard turns the files into a database when the full one is not there.
 """
-import gzip
 import os
-import shutil
+import sys
 import tempfile
+from datetime import datetime
+from io import StringIO
+
+import pandas as pd
 
 from src import store
 
-PACKED = store.DB_PATH.with_name("nifty500.db.gz")
+FOLDER = store.DB_PATH.with_name("online")
+UNPACKED = store.DB_PATH.with_name("online.db")
+TABLES = ["universe", "index_members", "peers", "skipped_peers", "meta"]
 
 
 def pack():
-    """Copy the Nifty 500 companies and their peers from the full database into PACKED."""
+    """Write the Nifty 500 companies and their peers from the full database as text files."""
     listed = set(store.read_table("SELECT symbol FROM universe")["symbol"])
-    companies = sorted(listed & set(store.read_table("SELECT symbol FROM index_members")["symbol"]))
+    companies = listed & set(store.read_table("SELECT symbol FROM index_members")["symbol"])
     needed = {*companies, store.NIFTY}
     for company in companies:
         needed.update(store.load_group(company)["peers"])
-    with tempfile.TemporaryDirectory() as folder:
-        small = os.path.join(folder, "small.db")
-        with store.closing(store.connect(small)) as db:
-            db.execute("ATTACH ? AS full", (str(store.DB_PATH),))
-            db.execute("CREATE TEMP TABLE companies (symbol TEXT)")
-            db.execute("CREATE TEMP TABLE needed (symbol TEXT)")
-            db.executemany("INSERT INTO companies VALUES (?)", [(symbol,) for symbol in companies])
-            db.executemany("INSERT INTO needed VALUES (?)", [(symbol,) for symbol in needed])
-            db.execute("INSERT INTO meta SELECT * FROM full.meta")
-            for table in ("universe", "prices"):
-                db.execute(f"INSERT INTO {table} SELECT * FROM full.{table} WHERE symbol IN (SELECT symbol FROM needed)")
-            for table in ("peers", "skipped_peers", "group_metrics"):
-                db.execute(f"INSERT INTO {table} SELECT * FROM full.{table} "
-                           "WHERE company IN (SELECT symbol FROM companies)")
-            db.commit()
-        with open(small, "rb") as source, gzip.open(PACKED, "wb") as target:
-            shutil.copyfileobj(source, target)
+    FOLDER.mkdir(exist_ok=True)
+    for table in TABLES:
+        rows = store.read_table(f"SELECT * FROM {table}")
+        if table == "universe":
+            rows = rows[rows["symbol"].isin(needed)]
+        elif table == "index_members":
+            rows = rows[rows["symbol"].isin(companies)]
+        elif table != "meta":
+            rows = rows[rows["company"].isin(companies)]
+        write(table, rows.to_csv(index=False, lineterminator="\n"))
+    write("prices", prices_as_text(sorted(needed)))
     return len(companies), len(needed) - 1
 
 
+def write(table, text):
+    (FOLDER / f"{table}.csv").write_text(text, encoding="utf-8", newline="\n")
+
+
+def prices_as_text(symbols):
+    """One line per stock and one column per date, so a new day adds a few characters to each line."""
+    prices = store.load_prices(symbols).T
+    prices.columns = prices.columns.strftime("%Y-%m-%d")
+    return prices.to_csv(float_format="%.6g", lineterminator="\n")
+
+
+def unpack():
+    """Turn the text files into a database, and read from that."""
+    written = max(file.stat().st_mtime for file in FOLDER.glob("*.csv"))
+    if not UNPACKED.exists() or UNPACKED.stat().st_mtime != written:  # first visit or a new day
+        handle, building = tempfile.mkstemp(dir=UNPACKED.parent, suffix=".tmp")
+        os.close(handle)
+        with store.closing(store.connect(building)) as db, db:
+            for table in TABLES:
+                rows = pd.read_csv(FOLDER / f"{table}.csv", dtype=str, keep_default_na=False)
+                db.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * len(rows.columns))})",
+                               ([value or None for value in row] for row in rows.itertuples(index=False)))
+            prices = pd.read_csv(FOLDER / "prices.csv", index_col=0, keep_default_na=False, na_values=[""])
+            for symbol, row in zip(prices.index, prices.to_numpy()):
+                db.executemany("INSERT INTO prices VALUES (?, ?, ?)",
+                               ((symbol, day, float(price)) for day, price in zip(prices.columns, row) if price > 0))
+        os.utime(building, (written, written))
+        os.replace(building, UNPACKED)  # in one step, so no visitor ever reads half a file
+    store.DB_PATH = UNPACKED
+
+
 def use_packed_copy():
-    """Online there is no full database, so unpack the small one and read that. Runs on every page load."""
-    unpacked = PACKED.with_suffix("")
-    if (store.DB_PATH.exists() and store.DB_PATH != unpacked) or not PACKED.exists():
+    """Online there is no full database, so read the small copy. Runs on every page load."""
+    if FOLDER.exists() and (store.DB_PATH == UNPACKED or not store.DB_PATH.exists()):
+        unpack()
+
+
+def refresh():
+    """Add the newest closing prices to the text files. The full database is not used or changed."""
+    from src import fetch_prices, update  # imported here so the dashboard never loads yfinance
+
+    unpack()
+    symbols = store.read_table("SELECT symbol FROM universe")["symbol"].tolist()
+    missing = fetch_prices.update_prices(symbols)
+    print(f"Not updated by Yahoo {len(missing)}:", " ".join(missing))
+    update.stop_if_incomplete(symbols, missing)
+    prices = prices_as_text([*symbols, store.NIFTY])
+    if prices == (FOLDER / "prices.csv").read_text(encoding="utf-8"):
+        print("No new prices, so nothing was changed.")
         return
-    if not unpacked.exists() or unpacked.stat().st_mtime < PACKED.stat().st_mtime:  # first visit or a new upload
-        with tempfile.NamedTemporaryFile(dir=PACKED.parent, delete=False) as target, gzip.open(PACKED) as source:
-            shutil.copyfileobj(source, target)
-        os.utime(target.name, (PACKED.stat().st_mtime,) * 2)
-        os.replace(target.name, unpacked)  # in one step, so no visitor ever reads half a file
-    store.DB_PATH = unpacked
+    last_day = pd.read_csv(StringIO(prices), index_col=0, nrows=0).columns[-1]
+    store.set_meta("last_price_date", last_day)
+    store.set_meta("last_update", datetime.now(fetch_prices.IST).strftime("%Y-%m-%d %H:%M"))
+    write("prices", prices)
+    write("meta", store.read_table("SELECT * FROM meta").to_csv(index=False, lineterminator="\n"))
+    print("Prices now end on", last_day)
 
 
 if __name__ == "__main__":
-    kept, stocks = pack()
-    print(f"{PACKED.name}: {kept} companies, {stocks} stocks with prices, {PACKED.stat().st_size / 1e6:.0f} MB")
+    if sys.argv[1:] == ["update"]:
+        refresh()
+    else:
+        kept, stocks = pack()
+        size = sum(file.stat().st_size for file in FOLDER.glob("*.csv"))
+        print(f"{kept} companies, {stocks} stocks with prices, {size / 1e6:.0f} MB in {FOLDER.name}/")

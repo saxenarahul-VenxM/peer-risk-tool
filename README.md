@@ -123,18 +123,29 @@ This refreshes the company list, industry tags and prices, then works out every 
 
 ## Putting it online
 
-The full database is about 196 MB, and GitHub refuses files over 100 MB. So the online app uses a small copy, `data/nifty500.db.gz` (about 29 MB): the Nifty 500 companies, and prices for every peer they use. Its numbers are the same as the full version's. Companies outside the Nifty 500 can be added as peers if they are in the copy, but not opened on their own.
+The full database is about 196 MB, and GitHub refuses files over 100 MB. So the online app uses a small copy in `data/online/` (about 17 MB of text files): the Nifty 500 companies, and prices for every peer they use. Companies outside the Nifty 500 can be added as peers if they are in the copy, but not opened on their own. The app turns the files into a database by itself when `data/peer_risk.db` is not there, which takes some seconds on the first visit after an update.
 
-Make or refresh the copy after an update, then upload it with the code:
+**The online copy updates itself.** `.github/workflows/daily-update.yml` runs on GitHub at about 4:47 pm and 8:17 pm IST, Monday to Friday, after NSE closes at 3:30 pm. It downloads the new closing prices from Yahoo and pushes them, and Streamlit then refreshes the app. GitHub can start a job late. The second run repeats the work in case Yahoo was late or refused the first one. On a holiday nothing changes. If too many prices are missing, the job fails, keeps the old data, and GitHub emails you. To run it by hand, open the repository's Actions tab, choose "Daily price update" and press "Run workflow".
+
+The files are text because Git stores only the changes in a text file, so the repository grows by about 0.1 MB a day.
+
+The daily job updates prices only. The peer lists, Nifty 500 members and market caps stay as they were when the copy was made. To refresh those, get the latest files, make a new copy from an updated full database, and upload it:
+
+```powershell
+git pull
+```
+
+```powershell
+.venv\Scripts\python -m src.update
+```
 
 ```powershell
 .venv\Scripts\python -m src.hosted
 ```
 
-The app unpacks the copy by itself when `data/peer_risk.db` is not there. On Streamlit Community Cloud, choose this repository and `app.py`.
+On Streamlit Community Cloud, choose this repository and `app.py`.
 
 - **Keep the repository private.** The copy contains StockScans peer lists and Yahoo prices, and their terms may not allow republishing them.
-- **The online data does not update by itself.** It changes only when a new copy is uploaded.
 - **Free Streamlit apps go to sleep** when nobody visits. Open the link a few minutes before you show it to anyone, and press the wake-up button if it appears.
 - **Record a one-minute video** of the dashboard as a backup, in case the app is asleep or the internet fails.
 
@@ -154,4 +165,4 @@ The app unpacks the copy by itself when `data/peer_risk.db` is not there. On Str
 | `src/universe.py`, `src/fetch_prices.py`, `src/fetch_peers.py`, `src/fallback_peers.py` | Fetch the data |
 | `src/store.py` | Reads and writes the SQLite file |
 | `src/update.py` | Runs the whole update |
-| `src/hosted.py` | Makes and unpacks the small online copy |
+| `src/hosted.py` | Makes, updates and unpacks the small online copy |

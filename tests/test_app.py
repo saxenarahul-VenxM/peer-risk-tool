@@ -114,3 +114,14 @@ def test_only_companies_with_results_can_be_opened(app):
     app.run()
     assert "ALONE" not in {option.split(" · ")[0] for option in app.selectbox[0].options}
     assert "ALONE" in {option.split(" · ")[0] for option in app.multiselect[0].options}  # still can be added as a peer
+
+
+def test_online_copy_without_stored_results_shows_the_same_page(app):
+    app.run()
+    before, table = text(app), app.dataframe[0].value
+    store.write_rows("INSERT INTO index_members VALUES (?)", [("POLYCAB",), ("KEI",)])
+    store.write_rows("DELETE FROM group_metrics WHERE company <> ?", [("",)])
+    st.cache_data.clear()
+    app.run()
+    assert not app.exception and text(app) == before and app.dataframe[0].value.equals(table)
+    assert [option.split(" · ")[0] for option in app.selectbox[0].options] == ["KEI", "POLYCAB"]
