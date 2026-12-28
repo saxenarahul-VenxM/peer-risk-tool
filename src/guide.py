@@ -43,6 +43,9 @@ A fall of 50% needs a gain of 100% to get back.
 
 **Distance from the peak.** How far the latest price is below its highest one. 0% means it is at its peak now.
 
+**What it is compared with.** The buttons beside "Risk comparison" show what you chose in "Compare with an index or a
+peer". Beta, the regression and the lines then use that one. This guide says Nifty 50, which is the usual choice.
+
 **Beta to the Nifty 50.** The average move when the Nifty moves 1%. At 1.30 that is 1.3%, at 0.70 it is 0.7%. It measures only
 the reaction to the market; the yearly swing measures all the moves.
 
@@ -176,7 +179,7 @@ the stocks fell together, and mixing them helped least when it was needed most.
 # "Method and notes": how the numbers are calculated, and their limits.
 METHOD = """
 - **Yearly swing:** the standard deviation of daily returns, × √252 trading days.
-- **Beta:** the covariance of the stock with the Nifty 50, divided by the variance of the Nifty. R² is the correlation squared.
+- **Beta:** the covariance of the stock with the Nifty 50, divided by the variance of the Nifty, or of the index or peer you chose instead. R² is the correlation squared.
 - **Regression:** least squares on daily returns above the risk-free rate. The peers count as one line, the average of
   their returns each day. The ranges allow for wilder days (White's standard errors). Alpha is the
   daily figure × 252.

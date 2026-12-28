@@ -55,13 +55,13 @@ def test_default_page_uses_stored_results(app, monkeypatch):
     app.run()
     assert not app.exception
     assert app.main.multiselect[1].value == ["KEI", "LATE"]
-    assert app.header[0].value == "POLYCAB Limited" and app.session_state["period"] == "1Y"
+    assert app.header[0].value == "POLYCAB Limited" and app.session_state["period"] == "Dates"
     assert len(app.header) == 12  # the company, price, risk, seven panels and two sidebar headings; the crisis panel is off
     assert "StockScans" not in text(app) and "industry-based" not in text(app) and "This is not investment advice" in text(app)
-    table = app.dataframe[0].value
+    table = app.tabs[0].dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "KEI"] and "Status" not in table  # LATE is only in the skipped list
-    assert any("red" in box.label and "1 skipped, and why" in box.label for box in app.expander)
-    assert "too late for this date range" in str(app.dataframe[1].value["Why it was skipped"].tolist())
+    assert any("red" in box.proto.popover.label and "1 skipped, and why" in box.proto.popover.label for box in app.get("popover"))
+    assert "**LATE Limited:** prices start only on 2025-06-02, too late for this date range" in text(app)
 
 
 def test_page_opens_with_the_answer_and_tabs(app):
@@ -83,7 +83,7 @@ def test_peers_can_be_removed_and_added(app):
     app.run()
     app.main.multiselect[1].set_value(["ALONE"]).run()
     assert not app.exception
-    table = app.dataframe[0].value
+    table = app.tabs[0].dataframe[0].value
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
     assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Beta", "Biggest fall", "From peak"]
     app.main.multiselect[1].set_value([]).run()
@@ -98,16 +98,16 @@ def test_other_company_dates_and_rate(app):
     app.sidebar.toggle[0].set_value(True).run()
     assert not app.exception and "may not have been listed yet" in text(app)
     app.sidebar.selectbox[0].set_value("POLYCAB").run()
-    app.sidebar.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
-    assert not app.exception and len(app.dataframe[0].value) == 3
-    app.sidebar.date_input[0].set_value((pd.Timestamp("2026-12-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    app.main.date_input[0].set_value((pd.Timestamp("2025-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    assert not app.exception and len(app.tabs[0].dataframe[0].value) == 3
+    app.main.date_input[0].set_value((pd.Timestamp("2026-12-01").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and "usable prices" in text(app)
 
 
 def test_yearly_return_of_a_short_period_is_flagged(app):
     app.run()
     assert "less than a year" not in text(app)
-    app.sidebar.date_input[0].set_value((pd.Timestamp("2026-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
+    app.main.date_input[0].set_value((pd.Timestamp("2026-07-01").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and "less than a year" in text(app)
 
 
@@ -141,12 +141,12 @@ def test_only_companies_with_results_can_be_opened(app):
 
 def test_online_copy_without_stored_results_shows_the_same_page(app):
     app.run()
-    before, table = text(app), app.dataframe[0].value
+    before, table = text(app), app.tabs[0].dataframe[0].value
     store.write_rows("INSERT INTO index_members VALUES (?)", [("POLYCAB",), ("KEI",), ("NOPRICES",)])
     store.write_rows("DELETE FROM group_metrics WHERE company <> ?", [("",)])
     st.cache_data.clear()
     app.run()
-    assert not app.exception and text(app) == before and app.dataframe[0].value.equals(table)
+    assert not app.exception and text(app) == before and app.tabs[0].dataframe[0].value.equals(table)
     assert [option.split(" · ")[0] for option in app.sidebar.selectbox[0].options] == ["KEI", "POLYCAB"]
 
 
@@ -226,6 +226,77 @@ def test_price_chart_and_comparison(app):
     assert line_names(app.table[0]) == ["POLYCAB", "Nifty 50", "KEI", "Peers (average of 2)"]
 
 
+def chart_days(app):
+    return [str(day)[:10] for day in json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]["x"]]
+
+
+def test_the_dates_beside_the_skipped_list_change_the_chart_and_the_numbers(app):
+    day = lambda text: pd.Timestamp(text).date()
+    candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0},
+                                         index=pd.bdate_range("2022-01-03", "2026-12-24")))
+    app.session_state["period"] = "3M"
+    app.run()
+    app.main.date_input[0].set_value((day("2023-01-02"), day("2024-06-28"))).run()
+    assert not app.exception and app.session_state["period"] == "Dates"
+    assert "2023-01-02 to 2024-06-28" in text(app)
+    assert (chart_days(app)[0], chart_days(app)[-1]) == ("2023-01-02", "2024-06-28")
+    app.session_state["period"] = "3M"  # looks back from the end of the dates
+    app.run()
+    assert (chart_days(app)[0], chart_days(app)[-1]) == ("2024-03-28", "2024-06-28")
+    app.main.date_input[0].set_value((day("2025-01-01"),)).run()  # only the first of the two dates is picked
+    assert not app.exception and "Now pick the end date" in text(app) and "2023-01-02 to 2024-06-28" in text(app)
+    assert app.session_state["peers_on"] and len(app.tabs) == 5  # nothing that was chosen is lost
+    app.session_state["kind"] = "Line"
+    app.main.date_input[0].set_value((day("2019-01-01"), day("2021-06-30"))).run()
+    assert not app.exception and "no prices in these dates. Its first is 3 January 2022" in text(app)
+    assert len(app.tabs) == 5  # the numbers use other prices, so they are still there
+
+
+def beta_by_hand(company, base):
+    """From the saved prices alone, for the default dates."""
+    prices = store.load_prices([company, base]).loc["2021-12-24":"2026-12-24"].dropna()
+    moves = prices.pct_change().dropna()
+    return np.polyfit(moves[base], moves[company], 1)[0]
+
+
+def test_the_whole_page_is_compared_with_the_chosen_index_or_peer(app):
+    # Another index with moves of its own, so that its numbers cannot be mistaken for those of the Nifty 50.
+    days = store.load_prices([NIFTY]).index
+    own = 100 * np.exp(np.random.default_rng(9).normal(0, 0.02, len(days)).cumsum())
+    store.write_rows("INSERT INTO prices VALUES (?, ?, ?)", [("^NSEBANK", str(day.date()), price) for day, price in zip(days, own)])
+    app.run()
+    assert app.metric[3].value == f"{beta_by_hand('POLYCAB', NIFTY):.2f}" and "Beta to the Nifty 50" in text(app)
+    app.main.multiselect[0].set_value([NIFTY, "^NSEBANK", "KEI"]).run()
+    assert "Beta to the Nifty 50" in text(app)  # the first one, until another is pressed
+    for base, name, the_name in [("^NSEBANK", "Nifty Bank", "the Nifty Bank"), ("KEI", "KEI", "KEI")]:
+        app.session_state["base_POLYCAB_^NSEI_^NSEBANK_KEI"] = base
+        app.run()
+        assert not app.exception and f"Beta to {the_name}" in text(app)
+        assert app.metric[3].value == f"{beta_by_hand('POLYCAB', base):.2f}"
+        assert app.tabs[2].table[0].value.loc[f"Move for each 1% in {the_name}", f"{name} only"].startswith(app.metric[3].value + " (")
+        assert name in line_names(app.tabs[4].table[0]) and "Nifty 50" not in line_names(app.tabs[4].table[0])
+        assert f"**POLYCAB** and {the_name} have a correlation of" in text(app)
+        assert app.tabs[0].dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI"]  # an index does not become a peer
+    # KEI is the only usable peer, so there is no peer line left to compare with KEI itself.
+    assert "4. The peers as one sector line" not in [item.value for item in app.header]
+    assert app.tabs[2].table[0].value.columns.tolist() == ["KEI only"]
+
+
+def test_one_chosen_item_is_the_base_without_pressing_anything(app):
+    app.session_state["peers_on"] = False
+    app.run()
+    app.main.multiselect[0].set_value(["^CRSLDX"]).run()
+    assert not app.exception and "Beta to the Nifty 500" in text(app) and "so it is compared with the Nifty 500" in text(app)
+    app.main.multiselect[0].set_value([]).run()
+    assert not app.exception and "Beta to the Nifty 50" in text(app)
+
+
+def test_a_base_without_enough_prices_falls_back_to_the_nifty(app):
+    app.run()
+    app.main.multiselect[0].set_value(["LATE"]).run()
+    assert not app.exception and "LATE does not have enough prices in these dates" in text(app) and "Beta to the Nifty 50" in text(app)
+
+
 def test_a_company_without_candles_still_has_a_line(app):
     app.session_state["kind"] = "Candles"
     app.run()
@@ -245,7 +316,7 @@ def test_peers_that_are_not_on_nse_are_not_mentioned(app):
     with store.connect() as db:
         db.execute("INSERT INTO skipped_peers VALUES ('POLYCAB', 'Bombay Only Ltd', 'not on NSE''s main equity list')")
     app.run()
-    assert not app.exception and app.dataframe[1].value["Company"].tolist() == ["LATE Limited"]
+    assert not app.exception and "LATE Limited" in text(app) and "Bombay Only" not in text(app)
 
 
 def test_one_press_brings_in_every_company_that_can_be_compared(app):
@@ -260,11 +331,11 @@ def test_one_press_brings_in_every_company_that_can_be_compared(app):
     assert not any("Back to" in item.label for item in app.button)
     assert "too new" in text(app) and "TINY Limited" in text(app)
     button(app, "Start the dates from 1 January 2026").click().run()
-    assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI", "LATE", "ALONE"]
+    assert not app.exception and app.tabs[0].dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI", "LATE", "ALONE"]
     assert not any("Start the dates" in item.label for item in app.button)  # nothing is left to press for
-    assert str(app.sidebar.date_input[0].value[0]) == "2026-01-01"
+    assert str(app.main.date_input[0].value[0]) == "2026-01-01"
     button(app, "Back to").click().run()
-    assert not app.exception and app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI"]
+    assert not app.exception and app.tabs[0].dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "KEI"]
 
 
 def test_swings_chart_marks_the_middle_value(app):
@@ -275,16 +346,16 @@ def test_swings_chart_marks_the_middle_value(app):
 
 def test_crisis_comparison_is_off_until_it_is_switched_on(app):
     app.run()
-    assert len(app.sidebar.date_input) == 1 and app.sidebar.toggle[0].value is False
+    assert len(app.sidebar.date_input) == 0 and app.sidebar.toggle[0].value is False
     assert "Average correlation over time" in [item.value for item in app.tabs[1].subheader]
     app.sidebar.toggle[0].set_value(True).run()
-    assert not app.exception and len(app.sidebar.date_input) == 3
+    assert not app.exception and len(app.sidebar.date_input) == 2
     assert app.tabs[-1].label == "Crisis" and "Stress: average correlation" in str(app.tabs[-1])
 
 
 def test_short_periods(app):
     app.run()
-    assert list(app.get("button_group")[0].options)[:3] == ["1D", "3M", "6M"]
+    assert list(app.get("button_group")[0].options)[:4] == ["Dates", "1D", "3M", "6M"]
     for period in ["1D", "3M", "6M"]:
         app.session_state["period"] = period
         app.session_state["kind"] = "Line"
@@ -304,7 +375,7 @@ def test_peers_are_chosen_beside_the_chart_and_change_the_whole_page(app):
     app.main.multiselect[1].set_value(["ALONE"]).run()
     assert not app.exception
     assert line_names(app.table[0]) == ["POLYCAB", "Nifty 50", "Nifty 500", "Peers (average of 1)"]  # the price chart
-    assert app.dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "ALONE"]  # the peers table
+    assert app.tabs[0].dataframe[0].value["Symbol"].tolist() == ["POLYCAB", "ALONE"]  # the peers table
     button(app, "Start page").click().run()
     assert app.multiselect[0].value == ["ALONE"]
 
@@ -339,10 +410,10 @@ def test_nothing_is_said_twice(app):
 def test_cards_and_table_show_the_same_falls(app):
     app.run()
     fall, peak = app.metric[1].value, app.metric[2].value
-    first = app.dataframe[0].value.iloc[0]
+    first = app.tabs[0].dataframe[0].value.iloc[0]
     assert first["Symbol"] == "POLYCAB" and f"{first['Biggest fall']:.1f}%" == fall and f"{first['From peak']:.1f}%" == peak
     assert float(fall[:-1]) <= float(peak[:-1]) <= 0
-    assert re.search(r"The Nifty explains about \d+% of its daily moves", text(app))
+    assert re.search(r"The Nifty 50 explains about \d+% of its daily moves", text(app))
 
 
 def test_a_company_without_peers_is_compared_with_the_nifty(app):
@@ -365,7 +436,7 @@ def test_a_demerger_is_left_out_and_explained(app):
     assert not app.exception and len(app.warning) == 0  # the 50% fall is gone from the results
     assert "POLYCAB split off a business on 14 October 2025" in text(app)
     fall = float(app.metric[1].value.rstrip("%"))
-    app.sidebar.date_input[0].set_value((pd.Timestamp("2021-12-27").date(), pd.Timestamp("2026-12-24").date())).run()
+    app.main.date_input[0].set_value((pd.Timestamp("2021-12-27").date(), pd.Timestamp("2026-12-24").date())).run()
     assert not app.exception and len(app.warning) == 0 and float(app.metric[1].value.rstrip("%")) == pytest.approx(fall, abs=0.5)
 
 
@@ -420,7 +491,7 @@ def test_guide_explains_every_number_and_the_notes_come_last(app):
     assert boxes[1:] == [*guide.GUIDE, "Method and notes"]
     explained = " ".join(guide.GUIDE.values()).replace("\n", " ")
     shown = [metric.label.split(": ")[-1] for metric in app.metric]  # "Calm: average correlation"
-    shown += [name for table in (app.dataframe[0], app.tabs[4].table[0]) for name in table.value if name not in ("Symbol", "Name")]
+    shown += [name for table in (app.tabs[0].dataframe[0], app.tabs[4].table[0]) for name in table.value if name not in ("Symbol", "Name")]
     shown += app.tabs[2].table[0].value.index.tolist()
     missing = [name for name in shown if name.split(" (₹")[0].replace("in the peers", "in the Nifty 50") not in explained]
     assert missing == []
@@ -473,6 +544,16 @@ def test_pdf_preview_has_the_whole_page_and_ends_with_the_guide(app, pdf_calls):
     assert options["file_name"] == "POLYCAB-risk-2026-12-24.pdf"
 
 
+def test_pdf_uses_the_chosen_base(app, pdf_calls):
+    app.run()
+    app.main.multiselect[0].set_value(["KEI"]).run()
+    app.button(key="open_pdf").click().run()
+    assert not app.exception and pdf_calls["made"][0].startswith(b"%PDF")
+    blocks = pdf_calls["blocks"][0]
+    assert "KEI" in next(content for kind, content in blocks if kind == "lines")[1]
+    assert next(content for kind, content in blocks if kind == "dots")[-1] == "KEI"
+
+
 def test_pdf_preview_without_peers(app, pdf_calls):
     app.run()
     app.main.multiselect[1].set_value([]).run()
@@ -496,7 +577,7 @@ def cell_style(shown, row, column):
 
 def test_peers_table_marks_the_company_and_shades_the_falls(app):
     app.run()
-    shown = app.dataframe[0]
+    shown = app.tabs[0].dataframe[0]
     assert shown.value["Symbol"][0] == "POLYCAB"
     assert all("font-weight: bold" in cell_style(shown, 0, column) for column in range(6))
     assert cell_style(shown, 0, 1) != cell_style(shown, 1, 1) == ""
@@ -539,7 +620,7 @@ def has_block(app, key):
 
 def test_both_pages_open_with_the_picture_of_the_exchange(app):
     app.run()
-    assert "data:image/svg+xml;base64," in app.get("html")[0].proto.body
+    assert any("data:image/svg+xml;base64," in item.proto.body for item in app.get("html"))
     assert has_block(app, "banner_results")
     app.session_state["opened"] = False
     app.run()

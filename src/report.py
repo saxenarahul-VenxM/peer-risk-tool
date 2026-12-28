@@ -216,14 +216,14 @@ def heat_figure(matrix, names, colours):
     return figure
 
 
-def dot_figure(market, stock, slope, company, dot_colour, line_colour):
+def dot_figure(market, stock, slope, company, dot_colour, line_colour, base):
     figure, axes = empty_figure(3.4)
     axes.scatter(market * 100, stock * 100, s=9, color=dot_colour, alpha=0.35, linewidths=0, label="One day")
     ends = pd.Series([market.min(), market.max()])
     axes.plot(ends * 100, (stock.mean() + slope * (ends - market.mean())) * 100, color=line_colour, linewidth=2,
               label=f"Regression line: slope {slope:.2f} (beta)")
     axes.grid(color="#efe4d0", linewidth=0.7)
-    axes.set_xlabel("Nifty 50, move in a day (%)", fontsize=8)
+    axes.set_xlabel(f"{base}, move in a day (%)", fontsize=8)
     axes.set_ylabel(f"{company}, move in a day (%)", fontsize=8)
     figure.legend(loc="outside upper left", ncols=2, frameon=False, fontsize=8)
     return figure

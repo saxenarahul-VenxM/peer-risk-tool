@@ -24,9 +24,18 @@ def default_range(last_date):
     return str((last - pd.DateOffset(years=5)).date()), str(last.date())
 
 
-def analyse(raw, company, peers, start, end):
-    """All results for one company and its peers, as plain lists and numbers."""
-    prices, skipped, fills = clean_prices(raw, company, peers, start, end)
+def with_base(peers, base):
+    """The symbols to clean together. The Nifty 50 is always there; any other base joins like a peer."""
+    return [*peers, *([base] if base not in (NIFTY, *peers) else [])]
+
+
+def analyse(raw, company, peers, start, end, base=NIFTY):
+    """All results for one company and its peers, as plain lists and numbers.
+
+    base: the index or peer that beta is measured against. Without enough prices for it, the Nifty 50 is used.
+    """
+    prices, skipped, fills = clean_prices(raw, company, with_base(peers, base), start, end)
+    base = base if base in prices else NIFTY
     gap = last_long_gap(raw, company, start, end)
     if len(prices) <= MIN_DAYS:
         why = f" It has no prices between {gap[0]} and {gap[1]}, so only later dates count." if gap else ""
@@ -34,10 +43,11 @@ def analyse(raw, company, peers, start, end):
                          f"at least {MIN_DAYS + 1} are needed.{why}"}
     if prices[company].nunique() < 2:
         return {"error": f"The price of {company} never moves in these dates, so there is no risk to measure."}
-    members = [symbol for symbol in prices if symbol != NIFTY]
+    members = [symbol for symbol in prices if symbol == company or symbol in peers]
     returns = daily_returns(prices)
-    stocks, market = returns[members], returns[NIFTY]
+    stocks, market = returns[members], returns[base]
     result = {
+        "base": base,
         "members": members, "skipped": skipped, "fills": fills,
         "start": str(prices.index[0].date()), "end": str(prices.index[-1].date()),
         "days": len(returns),
@@ -51,11 +61,11 @@ def analyse(raw, company, peers, start, end):
         "curves": {
             "rebalanced": rounded(backtest.monthly_rebalanced(prices[members])),
             "buy_and_hold": rounded(backtest.buy_and_hold(prices[members])),
-            "nifty": rounded(backtest.buy_and_hold(prices[[NIFTY]]))},
+            "nifty": rounded(backtest.buy_and_hold(prices[[base]]))},  # the base; stored results have the Nifty 50
         "sector": None,
     }
-    if len(members) > 1:
-        sector = sector_returns(stocks[members[1:]])
+    if mix := [peer for peer in members[1:] if peer != base]:  # the base must not be compared with itself
+        sector = sector_returns(stocks[mix])
         result["sector"] = {"index": [100.0, *rounded(to_index(sector))],
                             "beta": float(beta(sector, market)),
                             "correlation": float(sector.corr(market))}

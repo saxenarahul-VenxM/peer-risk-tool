@@ -30,23 +30,23 @@ def headline(company, stocks):
             f"{pct(me['annual_std'])} a year, against a middle value of {pct(peers['annual_std'].median())}.")
 
 
-def headline_without_peers(company, me, nifty_return, nifty_std, chosen):
-    """The same answer against the Nifty 50. chosen: whether peers were chosen but could not be used."""
+def headline_without_peers(company, me, base_return, base_std, chosen, base="the Nifty 50"):
+    """The same answer against one index. chosen: whether peers were chosen but could not be used."""
     why = "None of its peers has enough prices in these dates" if chosen else "No peers are chosen"
-    return (f"**{company} returned {pct(me['total_return'])}** in these dates, against {pct(nifty_return)} for the Nifty 50. "
-            f"Its swings are {pct(me['annual_std'])} a year, against {pct(nifty_std)}. "
-            f"{why}, so it is compared with the Nifty 50.")
+    return (f"**{company} returned {pct(me['total_return'])}** in these dates, against {pct(base_return)} for {base}. "
+            f"Its swings are {pct(me['annual_std'])} a year, against {pct(base_std)}. "
+            f"{why}, so it is compared with {base}.")
 
 
 def sector_effect(average):
     return f"The average correlation is **{average:.2f}**: {togetherness(average)}."
 
 
-def sector_vs_market(beta, correlation):
-    # Beta is only the reaction to the Nifty. A group with a low beta can still swing more than the Nifty does.
+def sector_vs_market(beta, correlation, base="the Nifty"):
+    # Beta is only the reaction to the base. A group with a low beta can still swing more than the base does.
     way = "the same way" if beta >= 0 else "the opposite way"
-    return (f"The peers have a beta of **{beta:.2f}**: when the Nifty moves 1%, they move {abs(beta):.2f}% {way} on average. "
-            f"The Nifty explains about **{pct(correlation ** 2, 0)}** of their daily moves.")
+    return (f"The peers have a beta of **{beta:.2f}**: when {base} moves 1%, they move {abs(beta):.2f}% {way} on average. "
+            f"{base[0].upper()}{base[1:]} explains about **{pct(correlation ** 2, 0)}** of their daily moves.")
 
 
 def alpha(company, fit):
@@ -58,13 +58,13 @@ def alpha(company, fit):
             f"(alpha). The likely range is {pct(low)} to {pct(high)}. {luck}.")
 
 
-def peers_add(before, after, slope):
-    """What the peers explain on top of the Nifty. before, after: R² without and with them."""
+def peers_add(before, after, slope, base="the market"):
+    """What the peers explain on top of the base. before, after: R² without and with them."""
     if after - before < 0.02:
         return (f"Adding the peers explains almost nothing more of its daily moves (**{pct(before, 0)}** before, "
                 f"**{pct(after, 0)}** after).")
-    how = "it also moves with its industry, not only with the market" if slope > 0 else (
-        "on top of the market, it tends to move opposite to its peers")
+    how = f"it also moves with its industry, not only with {base}" if slope > 0 else (
+        f"on top of {base}, it tends to move opposite to its peers")
     return f"Adding the peers raises the share of its daily moves explained from **{pct(before, 0)}** to **{pct(after, 0)}**: {how}."
 
 
