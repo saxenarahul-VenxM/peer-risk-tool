@@ -154,7 +154,10 @@ def room_together(blocks):
 def make_pdf(blocks, footer, colours=None, company=None):
     pdf = Report(footer, colours or {}, company)
     for place, (kind, content) in enumerate(blocks):
-        if kind in (*HEADINGS, "table"):
+        # A text right above a table introduces it. After a heading, the heading has already made the room for both.
+        introduces = kind == "text" and [each for each, _ in blocks[place + 1:place + 2]] == ["table"] and (
+            place == 0 or blocks[place - 1][0] not in HEADINGS)
+        if kind in (*HEADINGS, "table") or introduces:
             room = room_together(blocks[place:])
             if room < 250 and pdf.get_y() + room > 279:  # 279 mm: where the footer's margin begins
                 pdf.add_page()

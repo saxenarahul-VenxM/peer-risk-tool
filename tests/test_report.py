@@ -22,6 +22,15 @@ def test_a_heading_stays_on_the_page_of_its_table(monkeypatch, lines_before, tex
     assert len(set(pages)) == 1
 
 
+def test_a_line_above_a_table_goes_with_it_to_the_next_page():
+    table = pd.DataFrame({"Industry": ["Banks"] * 5, "Share of money": ["20.0%"] * 5})
+    for lines_before in range(20, 40):  # so the line lands at every height near the end of the page
+        pdf = report.make_pdf([("text", "Filler.")] * lines_before + [("note", "x"), ("text", "The biggest industry."), ("table", table)], "Footer")
+        with pypdfium2.PdfDocument(pdf) as document:
+            pages = [page.get_textpage().get_text_range() for page in document]
+        assert [("The biggest" in page) for page in pages] == [("Share of money" in page) for page in pages]
+
+
 def test_a_note_does_not_leave_a_line_on_the_next_page():
     for lines_before in range(30, 40):
         pdf = report.make_pdf([*[("text", "A line.")] * lines_before, ("note", "first " + "word " * 80 + "last")], "Footer")
