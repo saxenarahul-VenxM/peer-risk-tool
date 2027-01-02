@@ -78,7 +78,7 @@ class Report(FPDF):
         columns = [[str(name), *(row[place] for row in rows)] for place, name in enumerate(frame.columns)]
         widths = [min(max(self.get_string_width(value) for value in column), 55) + 4 for column in columns]
         self.set_font("body", "", 8)
-        numbers = [all(re.match(r"[-–\d]", value) for value in column[1:]) for column in columns]
+        numbers = [all(re.match(r"[-–\d][^(]*$", value) for value in column[1:]) for column in columns]  # a number with dates is a text
         with self.table(width=WIDTH, col_widths=widths, line_height=5, padding=1, markdown=False, borders_layout="HORIZONTAL_LINES",
                         cell_fill_mode=TableCellFillMode.NONE,
                         text_align=["RIGHT" if is_number else "LEFT" for is_number in numbers]) as table:

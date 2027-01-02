@@ -13,7 +13,7 @@ from src.fallback_peers import industry_peers, nearest_first, suggest_peers, tid
 from src.guide import GUIDE, METHOD
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
-from src.portfolio import portfolio_risk
+from src.portfolio import normalise, portfolio_risk
 from src.precompute import MIN_DAYS, analyse, default_range, with_base
 from src.report import make_pdf, page_images
 from src.sector import sector_returns
@@ -37,8 +37,7 @@ FIRST_DAY = date(2019, 1, 1)  # the first day with saved prices
 PERIODS = {"1D": {"days": 10}, "3M": {"months": 3}, "6M": {"months": 6}, "1Y": {"years": 1}, "3Y": {"years": 3},
            "5Y": {"years": 5}, "Max": {"years": 100}}
 ALL_DATES = "Dates"  # the chart follows the dates of the whole page
-STRATEGIES = {"rebalanced": "Equal weight, rebalanced monthly",
-              "buy_and_hold": "Equal weight, buy and hold"}
+STRATEGIES = {"rebalanced": "rebalanced monthly", "buy_and_hold": "buy and hold"}
 DISCLAIMER = "For education only. Past risk does not predict future returns. This is not investment advice."
 
 st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", layout="wide",
@@ -156,8 +155,13 @@ def load_returns(company, peers, start, end, base, version):
 
 
 @st.cache_data(max_entries=50)
-def compare_choice(company, peers, calm, stress, version):
-    return regimes.compare(load_prices((company, *peers), version), company, peers, calm, stress)
+def compare_choice(company, peers, calm, stress, weights, version):
+    return regimes.compare(load_prices((company, *peers), version), company, peers, calm, stress, dict(weights))
+
+
+@st.cache_data(max_entries=50)
+def later_fall(company, peers, version):
+    return regimes.later_fall(load_prices((company, *peers), version), company, peers)
 
 
 @st.cache_data(max_entries=50)
@@ -249,7 +253,7 @@ def axis_names(symbols):
 
 def name_box(name):
     # No colour for the letters: the page does not run again when the theme changes, so they could vanish.
-    if name in STRATEGIES.values():  # a mix is neither the company nor a peer
+    if name.endswith(tuple(STRATEGIES.values())):  # a mix is neither the company nor a peer
         return ""
     if name == company:
         return f"background-color: {TEAL_BOX}; font-weight: bold"
@@ -324,6 +328,15 @@ def set_dates(start, end):
     chart_follows_dates()
 
 
+def set_windows(calm, stress):
+    st.session_state["calm"], st.session_state["stress"] = as_dates(calm), as_dates(stress)
+
+
+def use_peers(key):
+    """Take the peers chosen inside a tab, as if they were chosen above the price chart."""
+    st.session_state["peers_on"], st.session_state[f"peers_{company}"] = True, st.session_state[key]
+
+
 def chart_follows_dates():
     st.session_state["period"] = ALL_DATES
 
@@ -371,13 +384,18 @@ def switch_peers():
                          help="Adds companies of the same industry and similar size. Off: only the Nifty is compared.")
 
 
-def choose_peers(company, place=st, **look):
+def peer_options(company):
+    """(all companies to choose from, the suggested ones)"""
     suggested, _ = suggest_peers(company, lambda symbol: load_saved_peers(symbol, version), universe)
     suggested = [s for s in suggested if s in names]
     # The list opens with the suggested peers, then its other peers and its industry (nearest in size first),
     # then everyone else.
     other_peers = [s for s in nearest_first(company, load_saved_peers(company, version), universe) if s in names]
-    in_order = tidy_selection(company, [*suggested, *other_peers, *industry_peers(company, universe, limit=None), *symbols])
+    return tidy_selection(company, [*suggested, *other_peers, *industry_peers(company, universe, limit=None), *symbols]), suggested
+
+
+def choose_peers(company, place=st, **look):
+    in_order, suggested = peer_options(company)
     chosen = place.multiselect(
         "Peers", in_order, format_func=label, placeholder="Type to add a company",
         key=remember(f"peers_{company}", suggested),
@@ -407,11 +425,6 @@ def choose_crisis():
     return stress, calm, risk_free
 
 
-def choose_the_rest():
-    with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:", type="compact"):
-        return choose_crisis()
-
-
 # ---------- Page 1: the landing page
 
 if not (st.session_state.get("opened") and st.session_state.get("company")):
@@ -430,7 +443,7 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
                     choose_peers(company, label_visibility="collapsed")  # the switch above it is its label
             with dates_place:
                 choose_dates()
-            choose_the_rest()
+            choose_crisis()
         st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:",
                   width="stretch", on_click=open_page, args=[True])
     with right.container(key="picture", height="stretch"):
@@ -449,7 +462,8 @@ with st.sidebar:
     st.button("Start page", icon=":material/arrow_back:", on_click=open_page, args=[False])
     st.header("Choose what to compare")
     company = choose_company()
-    stress, calm, risk_free = choose_the_rest()
+    with st.expander("Crisis comparison and risk-free rate", icon=":material/tune:", type="compact"):
+        stress, calm, risk_free = choose_crisis()
 crisis_on = stress is not None
 saved_peers = load_saved_peers(company, version)
 facts = universe.set_index("symbol").loc[company].astype(object).fillna("")  # so a missing fact is left out
@@ -597,12 +611,6 @@ with st.spinner("Loading results…"):
         result = stored
     else:
         result = analyse_choice(company, tuple(peers), *dates, base, version)
-    if not crisis_on:
-        windows = None
-    elif is_default and (calm, stress) == (regimes.CALM, regimes.STRESS):
-        windows = stored["regimes"]
-    else:
-        windows = compare_choice(company, tuple(peers), calm, stress, version)
 
 
 if "error" in result:
@@ -683,9 +691,17 @@ risk_tab, correlation_tab, regression_tab, portfolio_tab, backtest_tab, *crisis_
     ["Risk", "Correlation", "Regression", "Portfolio", "Backtest", *(["Crisis"] if crisis_on else [])])
 
 
-def need_a_peer():
-    st.info("Switch on “Compare with peers” above the price chart to see this. It needs at least one peer with prices for these dates.",
-            icon=":material/info:")
+def need_a_peer(tab):
+    """Say that a peer is missing, and let the user add some right here."""
+    st.info("None of the chosen peers has enough prices in these dates. Add another peer, or choose other dates."
+            if peers else "This needs at least one peer with prices for these dates. Choose your peers here; they are used in "
+            "every tab, and you can change them later above the price chart.", icon=":material/info:")
+    in_order, suggested = peer_options(company)
+    key = "_".join(["add", tab, company, *peers])  # the peers are in it, so that a change above the chart starts it afresh
+    chosen = st.multiselect("Add peers", in_order, default=peers or suggested, format_func=label, key=key,
+                            placeholder="Type to add a company", filter_mode="contains", select_all=False)
+    st.button("Compare with these peers", key=f"use_{key}", type="primary", icon=":material/group_add:",
+              disabled=not chosen or chosen == peers, on_click=use_peers, args=[key])
 
 
 # With the tabs fixed at the top, a newly chosen tab would open in the middle. This takes it to its start.
@@ -709,8 +725,8 @@ with risk_tab:
     by_symbol = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")
     yahoo_cap = universe.set_index("symbol")["market_cap_cr"]
 
-    if not peers:
-        st.info("No peers chosen. Switch on “Compare with peers” above the price chart to add them.", icon=":material/info:")
+    if not has_peers:
+        need_a_peer("risk")
 
     rows = []
     for item in [company, *(peer for peer in peers if peer not in skipped)]:
@@ -784,7 +800,7 @@ with correlation_tab:
                        alt=f"Peer index ends at {sector['index'][-1]:.0f} and {base_name} at {from_100.iloc[-1]:.0f}, both from 100")
             note(f"Both lines start at 100. {company} itself is not in the peer line{'' if base in INDICES else f', and neither is {base}'}.")
     else:
-        need_a_peer()
+        need_a_peer("correlation")
 
 # ---------- 5. Regression
 
@@ -829,11 +845,12 @@ with regression_tab:
 # ---------- 6. Portfolio
 
 risk = None  # stays empty without peers, or when all weights are zero
+own_weights = ()  # stays empty while every stock has the same weight
 
 with portfolio_tab:
     if has_peers:
         st.header("6. What if you held them all?")
-        note("Edit the weights. They are scaled to add up to 100%.")
+        note("Edit the weights. They are scaled to add up to 100%. The Backtest and Crisis tabs then use them too.")
         left, right = st.columns([1, 2])
         with left:
             weights = st.data_editor(
@@ -847,6 +864,8 @@ with portfolio_tab:
                 st.error("Give at least one stock a weight above zero.", icon=":material/error:")
             else:
                 risk = portfolio_risk(values, result["covariance"])
+                if values.nunique() > 1:
+                    own_weights = tuple(zip(members, normalise(values).tolist()))
                 st.markdown(explain.diversification(risk))
                 row = cards(3)
                 number(row, "Portfolio risk (daily)", explain.pct(risk["portfolio_std"], 2),
@@ -856,13 +875,21 @@ with portfolio_tab:
                 number(row, "Diversification benefit", explain.pct(risk["benefit"], 2),
                        "The gap between the two: risk removed by mixing.")
     else:
-        need_a_peer()
+        need_a_peer("portfolio")
 
 # ---------- 7. Backtest
 
 with backtest_tab:
     st.header("7. What would have happened?")
-    curves = {name: result["curves"][key] for key, name in STRATEGIES.items()}
+    if own_weights:
+        days_of_prices = (1 + daily[members]).cumprod()
+        days_of_prices.loc[pd.Timestamp(result["dates"][0])] = 1.0
+        split = [share for _, share in own_weights]
+        mixes = {key: how(days_of_prices.sort_index(), weights=split).tolist()
+                 for key, how in [("rebalanced", backtest.monthly_rebalanced), ("buy_and_hold", backtest.buy_and_hold)]}
+    else:
+        mixes = result["curves"]
+    curves = {f"{'Your weights' if own_weights else 'Equal weight'}, {name}": mixes[key] for key, name in STRATEGIES.items()}
     if not has_peers:  # with one stock both strategies are the same
         curves = {company: result["curves"]["buy_and_hold"]}
     curves[base_name] = result["curves"]["nifty"]
@@ -885,14 +912,50 @@ with backtest_tab:
 
 # ---------- 8. Calm and stress, only if switched on
 
+CRISIS_NOTE = ("Biggest fall: from the highest price inside the stress window to the lowest one after it, so each row has its own dates. "
+               "While the Nifty 50 fell: the same dates for every row, so the rows can be compared; + means it rose. The mix is bought on the first day "
+               "of the window and never traded. To check a fall, compare the closing prices of its two dates on any chart; dividends are "
+               "counted here, so a chart without them can show a slightly bigger fall. One past crisis does not tell how the next one will go.")
+
 if crisis_on:
     with crisis_tab[0]:
         st.header("8. Does it hold in a crisis?")
-        if "error" in windows:
+        windows = compare_choice(company, tuple(peers), calm, stress, own_weights, version)
+        if (calm, stress) != (regimes.CALM, regimes.STRESS):
+            st.button("Back to the Covid crash", icon=":material/undo:", type="tertiary", on_click=set_windows,
+                      args=[regimes.CALM, regimes.STRESS])
+        if not peers:
+            need_a_peer("crisis")
+        elif "error" in windows:
             st.info(windows["error"], icon=":material/info:")
+            if later := later_fall(company, tuple(peers), version):
+                later_calm, later_stress, fall = later
+                first, last = (explain.long_date(date.fromisoformat(day)) for day in later_stress)
+                st.button(f"Use a later fall: {first} to {last}", icon=":material/event_repeat:", on_click=set_windows,
+                          args=[later_calm, later_stress])
+                note(f"The Nifty 50 fell {explain.pct(-fall)} then. It is the biggest fall with enough earlier prices of {company} "
+                     "and a peer to compare with.")
         else:
             warn_about(big_move_texts(windows["big_moves"]))
-            st.markdown(explain.calm_to_stress(windows["calm"]["average"], windows["stress"]["average"]))
+            crisis_text = explain.crisis_loss(company, windows["stress"], *(["your mix"] if own_weights else []))
+            left_out = [symbol for symbol, share in own_weights if share and symbol not in windows["members"]]
+            if left_out:
+                crisis_text += (f" {', '.join(left_out)} {'has' if len(left_out) == 1 else 'have'} no prices for both windows, so "
+                                "that part of your money is spread over the others.")
+            st.markdown(crisis_text)
+            stress_window, mix_name = windows["stress"], "Your mix" if own_weights else f"Equal mix of all {len(windows['members'])}"
+            crisis_rows = {company: "company", mix_name: "mix", "Nifty 50": "nifty"}
+            falls = [stress_window["falls"][key] for key in crisis_rows.values()]
+            crisis_table = pd.DataFrame({
+                "Biggest fall": [explain.dated_fall(stress_window["falls"][key], stress_window["fall_dates"][key])
+                                 for key in crisis_rows.values()],
+                "₹1 lakh at its peak became": [f"₹{backtest.START_CAPITAL * (1 + fall):,.0f}" for fall in falls]}, index=list(crisis_rows))
+            if stress_window["falls"]["nifty"] < 0:
+                crisis_table[f"While the Nifty 50 fell ({explain.short_dates(stress_window['fall_dates']['nifty'])})"] = [
+                    f"{stress_window['with_nifty'][key]:+.1%}" for key in crisis_rows.values()]
+            st.table(crisis_table)
+            note(CRISIS_NOTE)
+            st.markdown(explain.calm_to_stress(windows["calm"], windows["stress"]))
             pair = st.grid(2, min_column_width=320, gap="medium")
             for name, title in [("calm", "Calm"), ("stress", "Stress")]:
                 window = windows[name]
@@ -995,7 +1058,8 @@ def research():
         if "error" in windows:
             blocks += [("text", windows["error"])]
         else:
-            blocks += [("text", explain.calm_to_stress(windows["calm"]["average"], windows["stress"]["average"])),
+            blocks += [("text", crisis_text), ("table", named(crisis_table, "")), ("note", CRISIS_NOTE),
+                       ("text", explain.calm_to_stress(windows["calm"], windows["stress"])),
                        *(("note", text) for text in big_move_texts(windows["big_moves"]))]
             for name in ("calm", "stress"):
                 window = windows[name]

@@ -59,8 +59,45 @@ def test_calm_versus_stress(raw):
     result = regimes.compare(raw, "CO", ["P1", "P2"])
     assert result["members"] == ["CO", "P1", "P2"]
     assert result["stress"]["start"] >= "2020-02-01" and result["calm"]["end"] <= "2020-01-31"
+    assert all(window["start"] <= day <= window["end"] for window in (result["calm"], result["stress"])
+               for days in window["fall_dates"].values() for day in days)
     raw.loc[:"2021-01-01", "CO"] = np.nan
     assert "not have been listed" in regimes.compare(raw, "CO", ["P1"])["error"]
+
+
+def test_falls_in_the_stress_window(raw):
+    days = raw.loc["2020-02-01":"2020-04-30"].index
+    path = np.interp(range(len(days)), [0, 10, 30, len(days) - 1], [100, 120, 60, 90])
+    raw.loc[days, "CO"] = path  # from 120 to 60: half is lost
+    raw.loc[days, "P1"] = 2 * path
+    raw.loc[days, NIFTY] = np.linspace(100, 80, len(days))
+    stress = regimes.compare(raw, "CO", ["P1"])["stress"]
+    assert stress["falls"] == pytest.approx({"company": -0.5, "mix": -0.5, "nifty": -0.2})
+    # The Nifty falls over the whole window, in which both stocks went from 100 to 90.
+    assert stress["with_nifty"] == pytest.approx({"company": -0.1, "mix": -0.1, "nifty": -0.2})
+    assert stress["removed"] == pytest.approx(0, abs=1e-9)  # in perfect step, mixing removes nothing
+    raw.loc[days, "P1"] = 100 + np.arange(len(days)) % 2  # almost still, so half the money is safe
+    stress = regimes.compare(raw, "CO", ["P1"])["stress"]
+    assert -0.3 < stress["falls"]["mix"] < -0.25 and stress["removed"] > 0
+
+
+def test_own_weights_in_the_crisis(raw):
+    stress = regimes.compare(raw, "CO", ["P1"], weights={"CO": 1.0, "P1": 0.0})["stress"]
+    assert stress["falls"]["mix"] == pytest.approx(stress["falls"]["company"]) and stress["removed"] == pytest.approx(0)
+    assert "gave a weight" in regimes.compare(raw, "CO", ["P1"], weights={"GONE": 1.0})["error"]
+
+
+def test_a_company_listed_later_gets_a_later_fall(raw):
+    assert regimes.later_fall(raw, "CO", []) is None
+    raw.loc[:"2021-12-31", "CO"] = np.nan
+    raw[NIFTY] = 100 + 0.01 * np.arange(len(raw))  # never falls
+    assert "error" in regimes.compare(raw, "CO", ["P1"]) and regimes.later_fall(raw, "CO", ["P1"]) is None
+    fall = raw.loc["2023-03-01":"2023-04-28"].index
+    raw.loc[fall, NIFTY] = np.linspace(raw.loc["2023-02-28", NIFTY], 90, len(fall))
+    calm, stress, size = regimes.later_fall(raw, "CO", ["P1"])
+    assert calm[1] < stress[0] and stress[0] in ("2023-02-28", "2023-03-01") and stress[1] == "2023-04-28"
+    assert calm[0] >= "2022-01-01" and size == pytest.approx(90 / raw.loc["2023-02-28", NIFTY] - 1)
+    assert "error" not in regimes.compare(raw, "CO", ["P1"], calm, stress)
 
 
 def test_update_appends_new_days_and_reloads_after_a_split(tmp_path, monkeypatch):

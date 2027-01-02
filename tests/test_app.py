@@ -12,7 +12,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src import candles, demergers, guide, precompute, report, store, universe
+from src import candles, demergers, guide, hosted, precompute, regimes, report, store, universe
 from src.store import NIFTY
 
 
@@ -79,6 +79,20 @@ def test_tabs_that_need_a_peer_say_so(app):
         assert "at least one peer" in tab.info[0].value
 
 
+def test_peers_can_be_added_inside_a_tab(app):
+    app.session_state["peers_on"], app.session_state["crisis_on"] = False, True
+    app.run()
+    boxes = [tab.multiselect for tab in app.tabs]
+    assert not app.exception and [len(box) for box in boxes] == [1, 1, 0, 1, 0, 1]
+    assert boxes[1][0].value == ["KEI", "LATE"]  # the suggested ones are ready
+    boxes[1][0].set_value([]).run()
+    assert app.tabs[1].button[0].disabled
+    app.tabs[1].multiselect[0].set_value(["KEI", "ALONE"]).run()
+    app.tabs[1].button[0].click().run()
+    assert not app.exception and peers_switch(app).value is True and app.main.multiselect[1].value == ["KEI", "ALONE"]
+    assert [len(tab.multiselect) for tab in app.tabs] == [0] * 6
+
+
 def test_peers_can_be_removed_and_added(app):
     app.run()
     app.main.multiselect[1].set_value(["ALONE"]).run()
@@ -87,7 +101,7 @@ def test_peers_can_be_removed_and_added(app):
     assert table["Symbol"].tolist() == ["POLYCAB", "ALONE"]
     assert table.columns.tolist() == ["Symbol", "Name", "Market cap (₹ crore)", "Beta", "Biggest fall", "From peak"]
     app.main.multiselect[1].set_value([]).run()
-    assert not app.exception and "No peers chosen" in text(app)
+    assert not app.exception and "needs at least one peer" in app.tabs[0].info[0].value
 
 
 def test_other_company_dates_and_rate(app):
@@ -125,8 +139,45 @@ def test_all_weights_zero_shows_a_message(app, monkeypatch):
     assert "Give at least one stock a weight above zero" in text(app)
 
 
+def test_start_page_shows_the_options_without_a_dropdown(app):
+    app.session_state["opened"] = False
+    app.run()
+    assert not app.exception and not app.main.expander
+    assert "Compare a calm and a crisis period" in [each.label for each in app.main.toggle]
+    assert app.main.number_input[0].label == "Risk-free rate (% a year)"
+
+
+def test_own_weights_reach_the_backtest_and_the_crisis(app, monkeypatch):
+    monkeypatch.setattr(st, "data_editor", lambda table, **_: table.data.assign(Weight=[100.0, 0.0]))  # all in POLYCAB
+    app.session_state["crisis_on"] = True
+    app.run()
+    assert not app.exception
+    backtest_table, crisis = app.tabs[4].table[0].value, app.tabs[5].table[0].value
+    assert backtest_table["Name"].tolist() == ["Your weights, rebalanced monthly", "Your weights, buy and hold", "Nifty 50"]
+    assert f"POLYCAB returned {backtest_table['Total return'][1]}" in text(app)
+    assert crisis.index.tolist() == ["POLYCAB", "Your mix", "Nifty 50"]
+    assert crisis.columns.tolist()[:2] == ["Biggest fall", "₹1 lakh at its peak became"]
+    assert crisis.columns[2].startswith("While the Nifty 50 fell (") and crisis.iloc[2, 0].startswith(crisis.iloc[2, 2])
+    assert crisis.loc["Your mix"].tolist() == crisis.loc["POLYCAB"].tolist()
+
+
+def test_later_fall_button_fills_in_the_windows(app, monkeypatch):
+    windows = ("2025-06-02", "2026-01-30"), ("2026-02-02", "2026-04-30")
+    monkeypatch.setattr(regimes, "later_fall", lambda *_: (*windows, -0.12))
+    app.session_state["company"], app.session_state["crisis_on"] = "LATE", True
+    app.session_state["peers_LATE"] = ["KEI"]
+    app.run()
+    button = next(each for each in app.button if each.label.startswith("Use a later fall"))
+    assert "fell 12.0% then" in text(app)
+    button.click().run()
+    assert not app.exception and "In the stress window (2 February 2026 to 30 April 2026)" in text(app)
+    next(each for each in app.button if each.label == "Back to the Covid crash").click().run()
+    assert not app.exception and "LATE has too few prices" in text(app)
+
+
 def test_no_data_yet(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "empty.db")
+    monkeypatch.setattr(hosted, "FOLDER", tmp_path / "online")  # or the real online copy is loaded instead
     st.cache_data.clear()
     empty = AppTest.from_file("../app.py", default_timeout=60).run()
     assert not empty.exception and "python -m src.update" in text(empty)
@@ -181,7 +232,7 @@ def test_peers_are_off_until_switched_on(app):
     app.selectbox[0].set_value("KEI").run()
     assert peers_switch(app).value is False and len(app.multiselect) == 0
     button(app, "Analyse").click().run()
-    assert not app.exception and len(app.main.multiselect) == 1  # only the box for the indices
+    assert not app.exception and "Peers" not in [box.label for box in app.main.multiselect]
     assert "Peers (average" not in str(app.dataframe) and "No peers are chosen" in text(app)
     peers_switch(app).set_value(True).run()  # the results page has the same switch
     assert not app.exception and "POLYCAB" in app.main.multiselect[1].value
@@ -189,7 +240,7 @@ def test_peers_are_off_until_switched_on(app):
     assert peers_switch(app).value is True and "POLYCAB" in app.multiselect[0].value
     peers_switch(app).set_value(False).run()
     button(app, "Analyse").click().run()
-    assert not app.exception and len(app.main.multiselect) == 1
+    assert not app.exception and "Peers" not in [box.label for box in app.main.multiselect]
 
 
 def test_landing_page_starts_with_no_company(app):
@@ -351,6 +402,7 @@ def test_crisis_comparison_is_off_until_it_is_switched_on(app):
     app.sidebar.toggle[0].set_value(True).run()
     assert not app.exception and len(app.sidebar.date_input) == 2
     assert app.tabs[-1].label == "Crisis" and "Stress: average correlation" in str(app.tabs[-1])
+    assert app.tabs[-1].table[0].value.index.tolist() == ["POLYCAB", "Equal mix of all 2", "Nifty 50"]
 
 
 def test_short_periods(app):
@@ -425,6 +477,7 @@ def test_a_company_without_peers_is_compared_with_the_nifty(app):
     assert "hindsight" not in text(app)
     app.main.multiselect[1].set_value(["LATE"]).run()  # chosen, but too new for five years
     assert not app.exception and "None of its peers has enough prices in these dates" in text(app)
+    assert "None of the chosen peers has enough prices" in text(app) and "Switch on “Compare with peers”" not in text(app)
 
 
 def test_a_demerger_is_left_out_and_explained(app):

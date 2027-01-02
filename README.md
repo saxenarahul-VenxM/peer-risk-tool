@@ -13,7 +13,7 @@ Pick any company on the NSE. Switch on "Compare with peers" and the dashboard su
 5. **Regression:** whether the stock follows the market or its industry, and whether its alpha could be luck
 6. **Portfolio:** how much risk disappears when you hold them together
 7. **Backtest:** what ₹1,00,000 would have become
-8. **Calm versus stress** (off until you switch it on): the same correlations before and during the Covid crash
+8. **Calm versus stress** (off until you switch it on): the biggest falls and the same correlations before and during the Covid crash
 
 *For education only. Past risk does not predict future returns. This is not investment advice.*
 
@@ -67,9 +67,9 @@ Run the tests with:
 
 **Portfolio risk.** √(wᵀΣw), where w is the list of weights and Σ is the covariance matrix. The **diversification benefit** is the weighted average of the separate risks minus this number. It exists because the stocks do not all have their bad days together.
 
-**Calm versus stress.** Calm is February 2019 to January 2020. Stress is February to April 2020. If correlation rises in the stress window, diversification helps less just when it is needed most. It is off by default: open "Crisis comparison and risk-free rate" and switch it on. Both windows can be changed.
+**Calm versus stress.** Calm is February 2019 to January 2020. Stress is February to April 2020. If correlation rises in the stress window, diversification helps less just when it is needed most. The tab also shows the biggest fall of the company, of an equal mix with its peers and of the Nifty 50, and how much of the daily swings mixing removed in each window. If the company was not listed yet, a button offers the Nifty's biggest later fall with at least 60 earlier trading days to compare with. It is off by default: switch it on on the start page, or later in the sidebar under "Crisis comparison and risk-free rate". Each fall is shown with the dates of its peak and its low, so you can check it on any chart. A second column shows how each one did on the same dates, while the Nifty 50 fell; if the two disagree about whether mixing helped, the text says so. Both windows can be changed.
 
-**Backtest.** Three ways to hold ₹1,00,000: equal weights reset at the end of every month, equal weights never touched, and the Nifty 50.
+**Backtest.** Three ways to hold ₹1,00,000: equal weights reset at the end of every month, equal weights never touched, and the Nifty 50. If you change the weights in the Portfolio tab, the Backtest and Crisis tabs use yours.
 
 - **Annualised return** is the steady yearly rate that gives the same total return over the same calendar time.
 - **Maximum drawdown** is the worst fall from a peak.

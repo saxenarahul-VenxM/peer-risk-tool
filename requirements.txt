@@ -1,6 +1,6 @@
 streamlit>=1.69
 pandas>=2.2
-numpy>=2.0
+numpy>=2.0  # the risk formulas
 plotly>=6.0
 fpdf2>=2.8  # the PDF
 matplotlib>=3.10  # its charts

@@ -83,7 +83,6 @@ def analyse_default(job):
     """One company with its suggested peers. Runs in a worker process."""
     company, peers, source, start, end, raw = job
     result = analyse(raw, company, peers, start, end)
-    result["regimes"] = regimes.compare(raw, company, peers)
     return company, {**result, "peers": peers, "source": source}
 
 

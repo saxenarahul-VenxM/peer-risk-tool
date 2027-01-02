@@ -152,8 +152,8 @@ Bigger is better.
 
 *Example:* a line at 1.8 lakh means that ₹1 lakh grew to ₹1.8 lakh, a total return of 80%.
 
-**The lines.** What ₹1 lakh would have become. *Rebalanced monthly* goes back to equal money in each stock every month.
-*Buy and hold* never trades.
+**The lines.** What ₹1 lakh would have become. *Rebalanced monthly* goes back to the first split every month.
+*Buy and hold* never trades. The split is equal money in each stock, or your weights if you changed them in the Portfolio tab.
 
 **Annualised return.** The steady yearly rate that gives the same total return.
 
@@ -168,11 +168,19 @@ checks whether that happened here.
 
 - **Stress is clearly higher than calm:** the protection from mixing became weaker when it was needed.
 - **Both are about the same:** mixing helped about as well in the crash.
+- **The mix fell more than the company:** these peers added to the loss instead of softening it.
 
 *Example:* a rise from 0.30 to 0.65 means the stocks went from mostly separate to almost one bet.
 
+**Biggest fall.** The worst loss inside the stress window, from the highest price to the lowest one after it, for the company, for
+the mix (equal money in it and its peers, or your weights from the Portfolio tab), and for the Nifty 50. Each one has its own dates.
+
+**While the Nifty 50 fell.** How each one did on the same dates, from the Nifty's peak to its low. Use it to compare them with
+each other and with the market. If the two columns disagree about mixing, do not count on it.
+
 **Calm and Stress: average correlation.** The same group in a quiet period and in a crash. If the stress number is higher,
-the stocks fell together, and mixing them helped least when it was needed most.
+the stocks moved together more, so mixing evened out the single days less. The fall can still be smaller: that depends on
+how much each stock lost in total.
 """,
 }
 

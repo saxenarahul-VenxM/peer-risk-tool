@@ -23,7 +23,7 @@ def headline(company, stocks):
     me, peers = stocks.loc[company], stocks.drop(company)
     bigger = int((peers["annual_std"] > me["annual_std"]).sum())
     size, count = ("smaller", bigger) if bigger * 2 >= len(peers) else ("bigger", len(peers) - bigger)
-    who = ("its only peer" if len(peers) == 1 else f"all {count} of its peers" if count == len(peers)
+    who = ("its only peer" if len(peers) == 1 else f"{'both' if count == 2 else f'all {count}'} of its peers" if count == len(peers)
            else f"{count} of its {len(peers)} peers")
     return (f"**{company} returned {pct(me['total_return'])}** in these dates, against a middle value of "
             f"{pct(peers['total_return'].median())} for the peers. It has **{size} swings than {who}**: "
@@ -74,16 +74,47 @@ def diversification(risk):
     return f"Mixing these stocks removes about **{pct(risk['benefit'] / risk['average_std'], 0)}** of the risk."
 
 
+def short_dates(days):
+    return " to ".join(f"{day.day} {day:%b %Y}" for day in map(datetime.fromisoformat, days))
+
+
+def dated_fall(fall, days):
+    """-18.7% (12 Feb 2026 to 30 Mar 2026), so that the reader can look it up on any price chart."""
+    return f"{pct(fall)} ({short_dates(days)})" if fall < 0 else pct(fall)
+
+
+def mixing_effect(alone, mixed):
+    return "made little difference to" if abs(mixed - alone) < 0.01 else "softened" if mixed > alone else "deepened"
+
+
+def crisis_loss(company, stress, mix="an equal mix with its peers"):
+    """What was lost in the stress window, and whether mixing helped. stress: a window from regimes.compare."""
+    alone, mixed, nifty = (stress["falls"][key] for key in ("company", "mix", "nifty"))
+    effect = {"softened": "made the fall smaller", "deepened": "made the fall bigger"}.get(
+        mixing_effect(alone, mixed), "made little difference to the fall")
+    dates = " to ".join(long_date(datetime.fromisoformat(stress[end])) for end in ("start", "end"))
+    peak, low = (long_date(datetime.fromisoformat(day)) for day in stress["fall_dates"]["company"])
+    when = f", from its highest close on {peak} to its lowest after it on {low}" if alone < 0 else ""
+    # Measured on the days of the Nifty's own fall, mixing can look the other way round. Then neither result is firm.
+    with_company, with_mix = stress["with_nifty"]["company"], stress["with_nifty"]["mix"]
+    warning = ""
+    if nifty < 0 and {mixing_effect(alone, mixed), mixing_effect(with_company, with_mix)} == {"softened", "deepened"}:
+        warning = (f" **But it was the other way round while the Nifty 50 fell** ({short_dates(stress['fall_dates']['nifty'])}): "
+                   f"{company} changed by {with_company:+.1%} and {mix} by {with_mix:+.1%}. So do not count on mixing either way here.")
+    return (f"**The fall.** In the stress window ({dates}) **{company}** fell **{pct(abs(alone))}**{when}. In the same window, {mix} fell "
+            f"**{pct(abs(mixed))}**, and the Nifty 50 fell **{pct(abs(nifty))}**. So mixing **{effect}**.{warning}")
+
+
 def calm_to_stress(calm, stress):
-    change = stress - calm
-    if abs(change) < 0.05:
-        return (f"The average correlation barely changed ({calm:.2f} calm, {stress:.2f} stress), so "
-                "mixing these stocks protected about as well in both periods.")
-    if change > 0:
-        return (f"The average correlation rose from **{calm:.2f}** to **{stress:.2f}**. The stocks moved "
-                "together more in the stress window, so diversification helped less there.")
-    return (f"The average correlation fell from **{calm:.2f}** to **{stress:.2f}**. The stocks moved more "
-            "independently in the stress window, so diversification helped more there.")
+    """How much mixing evened out the single days. calm, stress: windows from regimes.compare."""
+    before, after = calm["average"], stress["average"]
+    change = after - before
+    how = "barely changed" if abs(change) < 0.05 else "rose" if change > 0 else "fell"
+    meaning = {"barely changed": "", "rose": ": the stocks moved together more in the stress window",
+               "fell": ": the stocks moved more independently in the stress window"}[how]
+    return (f"**The daily ups and downs.** Mixing removed **{pct(calm['removed'], 0)}** of them in the calm window and "
+            f"**{pct(stress['removed'], 0)}** in the stress window. The average correlation {how}, from **{before:.2f}** to "
+            f"**{after:.2f}**{meaning}. This is about single days; the loss over the whole crisis is the fall above.")
 
 
 def about(overview, industry, market_cap_cr, listed_on):

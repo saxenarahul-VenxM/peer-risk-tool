@@ -6,24 +6,31 @@ import numpy as np
 import pandas as pd
 
 from src.metrics import TRADING_DAYS, daily_returns
+from src.portfolio import normalise
 
 START_CAPITAL = 100_000
 
 
-def buy_and_hold(prices, capital=START_CAPITAL):
-    """Split the money equally on day one, then never trade."""
-    return capital * (prices / prices.iloc[0]).mean(axis=1)
+def shares(prices, weights):
+    """Each stock's part of the money. Without weights, all get the same."""
+    return normalise(np.ones(prices.shape[1]) if weights is None else weights)
 
 
-def monthly_rebalanced(prices, capital=START_CAPITAL):
-    """Reset to equal weights at the last close of every month."""
+def buy_and_hold(prices, capital=START_CAPITAL, weights=None):
+    """Split the money on day one, then never trade."""
+    return capital * (prices / prices.iloc[0]) @ shares(prices, weights)
+
+
+def monthly_rebalanced(prices, capital=START_CAPITAL, weights=None):
+    """Go back to the first split at the last close of every month."""
+    split = shares(prices, weights)
     values = prices.to_numpy()
     months = prices.index.year * 12 + prices.index.month
     curve = np.empty(len(values))
     value, previous_close = capital, values[0]
     for month in months.unique():
         days = np.flatnonzero(months == month)
-        curve[days] = value * (values[days] / previous_close).mean(axis=1)
+        curve[days] = value * (values[days] / previous_close @ split)
         value, previous_close = curve[days[-1]], values[days[-1]]
     return pd.Series(curve, prices.index)
 
@@ -31,6 +38,12 @@ def monthly_rebalanced(prices, capital=START_CAPITAL):
 def max_drawdown(curve):
     """The worst fall from a peak to a later low, as a negative fraction."""
     return float((curve / curve.cummax() - 1).min())
+
+
+def fall_dates(curve):
+    """(day of the peak, day of the low) of that worst fall."""
+    low = (curve / curve.cummax() - 1).idxmin()
+    return str(curve.loc[:low].idxmax().date()), str(low.date())
 
 
 def summarise(curve, risk_free):

@@ -78,7 +78,7 @@ def test_headline_gives_the_return_and_the_swings():
     assert "smaller swings than 2 of its 3 peers" in sentence and "20.0%" in sentence
     assert "smaller swings than its only peer" in explain.headline("A", stocks.loc[["A", "B"]])
     assert "bigger swings than its only peer" in explain.headline("A", stocks.loc[["A", "C"]])
-    assert "bigger swings than all 2 of its peers" in explain.headline("D", stocks.loc[["A", "C", "D"]])
+    assert "bigger swings than both of its peers" in explain.headline("D", stocks.loc[["A", "C", "D"]])
 
 
 def test_total_return_is_in_the_stock_table():
@@ -88,10 +88,30 @@ def test_total_return_is_in_the_stock_table():
 
 def test_sentences_stay_true_for_unusual_numbers():
     assert "opposite" in explain.sector_effect(-0.4)
-    crisis = explain.calm_to_stress(0.2, 0.5)
-    assert "helped less" in crisis and "fell" not in crisis and "needed most" not in crisis
+    crisis = explain.calm_to_stress({"average": 0.2, "removed": 0.34}, {"average": 0.5, "removed": 0.18})
+    assert "**34%**" in crisis and "**18%**" in crisis and "moved together more" in crisis and "single days" in crisis
     one_stock = explain.diversification({"average_std": 0.02, "portfolio_std": 0.02, "benefit": 0.0})
     assert "no risk" in one_stock and "because" not in one_stock
+
+
+@pytest.mark.parametrize("mix, effect", [(-0.455, "fall bigger"), (-0.20, "fall smaller"), (-0.39, "little difference")])
+def test_crisis_loss_says_whether_mixing_helped(mix, effect):
+    sentence = explain.crisis_loss("CO", {"start": "2020-02-04", "end": "2020-04-30",
+                                          "fall_dates": {"company": ("2020-02-12", "2020-03-24")}, "with_nifty": {"company": -0.3, "mix": -0.3},
+                                          "falls": {"company": -0.385, "mix": mix, "nifty": -0.376}})
+    assert effect in sentence and "**38.5%**" in sentence and "4 February 2020 to 30 April 2020" in sentence
+    assert "highest close on 12 February 2020 to its lowest after it on 24 March 2020" in sentence
+    assert explain.dated_fall(-0.385, ("2020-02-12", "2020-03-24")) == "-38.5% (12 Feb 2020 to 24 Mar 2020)"
+    assert explain.dated_fall(0.0, ("2020-02-12", "2020-02-12")) == "0.0%"
+
+
+@pytest.mark.parametrize("with_mix, warns", [(-0.20, True), (-0.305, False), (-0.45, False)])
+def test_crisis_loss_warns_when_the_same_dates_say_the_opposite(with_mix, warns):
+    days = ("2020-02-12", "2020-03-23")
+    sentence = explain.crisis_loss("CO", {"start": "2020-02-04", "end": "2020-04-30", "fall_dates": {"company": days, "nifty": days},
+                                          "falls": {"company": -0.385, "mix": -0.455, "nifty": -0.376},  # mixing made it bigger
+                                          "with_nifty": {"company": -0.30, "mix": with_mix}})
+    assert ("other way round" in sentence) is warns and ("-20.0%" in sentence) is warns
 
 
 def test_falls_are_measured_from_the_highest_price_so_far():
