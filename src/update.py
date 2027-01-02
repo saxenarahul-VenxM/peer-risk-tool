@@ -17,6 +17,7 @@ def stop_if_incomplete(symbols, missing):
 
 def main():
     print("Companies on NSE:", universe.refresh_universe())
+    print("New in the Nifty 500:", " ".join(universe.refresh_index_members()) or "none")
     tagged, failed = fallback_peers.refresh_industry_tags()
     print("Industry tags refreshed:", tagged)
     if failed:

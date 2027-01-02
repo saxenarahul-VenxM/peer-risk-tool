@@ -7,6 +7,7 @@ import requests
 from src import store
 
 URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+NIFTY_500_URL = "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
 
 
 def parse_equity_list(csv_text):
@@ -19,11 +20,31 @@ def parse_equity_list(csv_text):
     return table.apply(lambda column: column.astype(str).str.strip())
 
 
+def download(address):
+    response = requests.get(address, headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
+    response.raise_for_status()
+    return response.text
+
+
+def refresh_index_members(path=None):
+    """Add the companies that joined the Nifty 500, and return them. Those that left stay, so their page does not vanish."""
+    try:
+        members = pd.read_csv(io.StringIO(download(NIFTY_500_URL)))["Symbol"].str.strip()
+        listed = parse_equity_list(download(URL))
+    except (requests.RequestException, ValueError, KeyError) as error:
+        print("The Nifty 500 list could not be read, so the saved one is kept:", error)
+        return []
+    saved = store.read_table("SELECT symbol FROM index_members", path=path)["symbol"]
+    new = listed[listed["symbol"].isin(set(members) - set(saved))]  # a trust is not on the equity list, so it is left out
+    store.write_rows("INSERT OR IGNORE INTO universe (symbol, name, isin, series, listed_on) VALUES (?, ?, ?, ?, ?)",
+                     new.values.tolist(), path)
+    store.write_rows("INSERT INTO index_members VALUES (?)", [(symbol,) for symbol in new["symbol"]], path)
+    return new["symbol"].tolist()
+
+
 def refresh_universe(path=None):
     """Download the list. Industry tags already saved are kept."""
-    response = requests.get(URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
-    response.raise_for_status()
-    table = parse_equity_list(response.text)
+    table = parse_equity_list(download(URL))
     # A half-downloaded file must not wipe out the saved list.
     if len(table) < 1500:
         raise ValueError(f"NSE list has only {len(table)} companies; keeping the saved list")

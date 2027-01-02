@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src import fetch_prices, precompute, regimes, store, update
+from src import fetch_prices, precompute, regimes, store, universe, update
 from src.clean import clean_prices
 from src.store import NIFTY
 
@@ -263,3 +263,18 @@ def test_late_starts_reads_only_the_late_peers():
     skipped = {"NEW": "prices start only on 2025-02-19, too late for this date range",
                "GAP": "a gap of more than 3 trading days in its prices"}
     assert late_starts(skipped) == {"NEW": "2025-02-19"}
+
+
+def test_new_index_companies_are_added_and_none_is_lost(tmp_path, monkeypatch):
+    path = tmp_path / "test.db"
+    store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, 'Old')", [("LEFT",), ("PEER",)], path)
+    store.write_rows("INSERT INTO index_members VALUES (?)", [("LEFT",)], path)
+    lists = {universe.NIFTY_500_URL: "Company Name,Symbol\nA,PEER\nB,NEW\nC,TRUST\n",
+             universe.URL: "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, ISIN NUMBER\nPEER,Peer,EQ,01-JAN-2020,I1\nNEW,New,EQ,01-JAN-2026,I2\n"}
+    monkeypatch.setattr(universe, "download", lists.get)
+    assert universe.refresh_index_members(path) == ["PEER", "NEW"]
+    assert universe.refresh_index_members(path) == []
+    assert set(store.read_table("SELECT symbol FROM index_members", path=path)["symbol"]) == {"LEFT", "PEER", "NEW"}
+    assert store.read_table("SELECT name FROM universe ORDER BY symbol", path=path)["name"].tolist() == ["Old", "New", "Old"]
+    monkeypatch.setattr(universe, "download", lambda address: "<html>Access denied</html>")
+    assert universe.refresh_index_members(path) == []  # a refusal changes nothing

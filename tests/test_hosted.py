@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from src import demergers, fetch_actions, fetch_candles, fetch_prices, hosted, store
+from src import demergers, fallback_peers, fetch_actions, fetch_candles, fetch_prices, hosted, store, universe
 from src.indices import INDICES
 from src.store import NIFTY
 
@@ -17,6 +17,8 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(hosted, "UNPACKED", tmp_path / "online.db")
     monkeypatch.setattr(demergers, "FILE", tmp_path / "online" / "actions.csv")
     monkeypatch.setattr(fetch_actions, "update", lambda: False)
+    monkeypatch.setattr(universe, "refresh_index_members", lambda: [])
+    monkeypatch.setattr(fallback_peers, "refresh_industry_tags", lambda: (0, []))
     store.write_rows("INSERT INTO universe (symbol, name) VALUES (?, ?)", [(s, s) for s in ("BIG", "PEER", "OTHER")])
     store.write_rows("INSERT INTO index_members VALUES (?)", [("BIG",), ("NOTLISTED",)])
     store.write_rows("INSERT INTO prices VALUES (?, ?, 10.5)",
@@ -76,6 +78,18 @@ def test_daily_update_adds_the_new_day_and_the_open_app_sees_it(folder, monkeypa
     hosted.use_packed_copy()
     assert store.get_meta("last_price_date") == "2024-01-03" and store.get_meta("last_update") != "first"
     assert store.load_prices(["BIG"])["BIG"].tolist() == [10.5, 10.5, 11]
+
+
+def test_daily_update_brings_new_sizes_and_new_index_companies(folder, monkeypatch):
+    answer_with(monkeypatch, [(NIFTY, "2024-01-03", 11)])
+    monkeypatch.setattr(fetch_candles, "update_candles", lambda companies: [])
+    monkeypatch.setattr(universe, "refresh_index_members", lambda: store.write_rows("INSERT INTO index_members VALUES (?)", [("PEER",)]) or ["PEER"])
+    monkeypatch.setattr(fallback_peers, "refresh_industry_tags",
+                        lambda: store.write_rows("UPDATE universe SET market_cap_cr = ?", [(1234.56,)]) or (2, []))
+    hosted.refresh()
+    os.remove(folder / "peer_risk.db")
+    hosted.use_packed_copy()
+    assert names("index_members", "symbol") == ["BIG", "PEER"] and names("universe", "market_cap_cr") == [1234.6]
 
 
 def test_a_new_demerger_alone_makes_the_open_app_read_again(folder, monkeypatch):

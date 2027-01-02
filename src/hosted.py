@@ -1,7 +1,7 @@
 """The small copy that goes online: the Nifty 500 companies and the peers they use, as text files.
 
     python -m src.hosted           make the copy from the full database
-    python -m src.hosted update    add the newest closing prices to the copy (GitHub runs this every trading day)
+    python -m src.hosted update    add the newest prices, market caps and Nifty 500 companies to the copy (GitHub runs this every trading day)
 
 Text, because Git stores only what changed in a text file. A database file would be stored whole every day.
 The dashboard turns the files into a database when the full one is not there.
@@ -38,7 +38,7 @@ def pack():
     for table in TABLES:
         rows = store.read_table(f"SELECT * FROM {table}")
         if table == "universe":
-            rows = rows[rows["symbol"].isin(needed)]
+            rows = rows[rows["symbol"].isin(needed)].round({"market_cap_cr": 1})
         elif table == "index_members":
             rows = rows[rows["symbol"].isin(companies)]
         elif table != "meta":
@@ -93,10 +93,12 @@ def use_packed_copy():
 
 
 def refresh():
-    """Add the newest closing prices to the text files. The full database is not used or changed."""
-    from src import fetch_actions, fetch_candles, fetch_prices, update  # imported here so the dashboard never loads yfinance
+    """Add the newest prices, market caps and Nifty 500 companies to the text files. The full database is not used or changed."""
+    # imported here so the dashboard never loads yfinance
+    from src import fallback_peers, fetch_actions, fetch_candles, fetch_prices, universe, update
 
     unpack()
+    print("New in the Nifty 500:", " ".join(universe.refresh_index_members()) or "none")
     symbols = store.read_table("SELECT symbol FROM universe")["symbol"].tolist()
     missing = fetch_prices.update_prices([*symbols, *INDICES])
     print(f"Not updated by Yahoo {len(missing)}:", " ".join(missing))
@@ -104,6 +106,8 @@ def refresh():
     members = store.read_table("SELECT symbol FROM index_members")["symbol"].tolist()
     print("Candles not updated:", " ".join(fetch_candles.update_candles(members)) or "none")
     new_actions = fetch_actions.update()
+    tagged, failed = fallback_peers.refresh_industry_tags()  # after the prices, which matter more if Yahoo refuses
+    print(f"Market caps read: {tagged}. Industries that failed: {len(failed)}", *failed[:1])
     prices = prices_as_text([*symbols, *INDICES])
     if not new_actions and prices == (FOLDER / "prices.csv").read_text(encoding="utf-8"):
         print("No new prices, so nothing was changed.")
@@ -112,7 +116,8 @@ def refresh():
     store.set_meta("last_price_date", last_day)
     store.set_meta("last_update", datetime.now(fetch_prices.IST).strftime("%Y-%m-%d %H:%M"))
     write("prices", prices)
-    write("meta", store.read_table("SELECT * FROM meta").to_csv(index=False, lineterminator="\n"))
+    for table in ("universe", "index_members", "meta"):
+        write(table, store.read_table(f"SELECT * FROM {table}").round({"market_cap_cr": 1}).to_csv(index=False, lineterminator="\n"))
     print("Prices now end on", last_day)
 
 

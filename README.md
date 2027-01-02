@@ -158,7 +158,7 @@ The full database is about 196 MB, and GitHub refuses files over 100 MB. So the 
 
 The files are text because Git stores only the changes in a text file, so each update adds about 0.6 MB.
 
-The daily job updates prices, indices and candles only. The peer lists, Nifty 500 members and market caps stay as they were when the copy was made. To refresh those, get the latest files, make a new copy from an updated full database, and upload it:
+The daily job updates prices, indices, candles, market caps and industries, and adds companies that join the Nifty 500 (their peers then come from the same industry; companies that leave it stay). Market caps change only together with new prices. The StockScans peer lists stay as they were when the copy was made. To refresh those, get the latest files, make a new copy from an updated full database, and upload it:
 
 ```powershell
 git pull

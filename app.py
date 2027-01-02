@@ -1042,7 +1042,7 @@ st.html("""<script>
 
 with risk_tab:
     st.header("1. The peers")
-    by_symbol = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")
+    saved_cap = saved_peers.dropna(subset=["symbol"]).drop_duplicates("symbol").set_index("symbol")["market_cap_cr"]
     yahoo_cap = universe.set_index("symbol")["market_cap_cr"]
 
     if not has_peers:
@@ -1050,10 +1050,10 @@ with risk_tab:
 
     rows = []
     for item in [company, *(peer for peer in peers if peer not in skipped)]:
-        details = by_symbol.loc[item] if item in by_symbol.index else None
+        size = yahoo_cap.get(item)  # refreshed every day; the one saved with the peers is older
         rows.append({
             "Symbol": item, "Name": names[item],
-            "Market cap (₹ crore)": details["market_cap_cr"] if details is not None else yahoo_cap.get(item),
+            "Market cap (₹ crore)": size if pd.notna(size) else saved_cap.get(item),
             "Beta": stocks["beta"].get(item), "Biggest fall": stocks["biggest_fall"].get(item) * 100,
             "From peak": stocks["from_peak"].get(item) * 100})
     peer_table = pd.DataFrame(rows).astype({"Market cap (₹ crore)": float}).round({"Market cap (₹ crore)": 0})

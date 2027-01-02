@@ -29,7 +29,7 @@ def refresh_industry_tags(path=None):
     with ThreadPoolExecutor(4) as pool:
         rows = [row for found in pool.map(fetch, jobs) for row in found]
     store.write_rows(
-        "UPDATE universe SET sector = ?, industry = ?, market_cap_cr = ? WHERE symbol = ?", rows, path)
+        "UPDATE universe SET sector = ?, industry = ?, market_cap_cr = COALESCE(?, market_cap_cr) WHERE symbol = ?", rows, path)
     return len(rows), failed
 
 
