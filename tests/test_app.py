@@ -261,6 +261,114 @@ def test_landing_page_returns_when_the_company_is_cleared(app):
     assert len(app.tabs) == 0  # waits for Analyse
 
 
+def own_portfolio(app, **shares):
+    app.session_state["mode"], app.session_state["holdings"] = "My portfolio", list(shares)
+    for symbol, count in shares.items():
+        app.session_state[f"shares_{symbol}"] = count
+    return app
+
+
+def test_own_portfolio_from_the_start_page(app):
+    app.session_state["opened"] = False
+    own_portfolio(app).run()
+    assert not app.exception and button(app, "Analyse my portfolio").disabled and len(app.selectbox) == 0
+    app.multiselect[0].set_value(["POLYCAB", "KEI"]).run()
+    assert button(app, "Analyse my portfolio").disabled  # no numbers yet
+    captions = [each.value for each in app.caption]
+    assert sum(each.startswith("Price: ₹") for each in captions) == 2 and not any("Worth" in each for each in captions)
+    app.number_input[0].set_value(10).run()
+    button(app, "Analyse my portfolio").click().run()
+    assert not app.exception and app.header[0].value == "Your portfolio" and "missing: KEI" in text(app)
+    assert "All your risk comes from **POLYCAB**" in text(app) and "3. Do they fall together?" not in [each.value for each in app.header]
+    assert any("**100.0%** of your money" in each.value for each in app.caption)
+    app.number_input[1].set_value(5).run()  # the same boxes are on the results page
+    assert not app.exception and sorted(app.dataframe[0].value["Symbol"]) == ["KEI", "POLYCAB"]
+    button(app, "Start page").click().run()
+    assert app.multiselect[0].value == ["POLYCAB", "KEI"] and app.number_input[0].value == 10
+    app.session_state["mode"] = "One stock"
+    app.run()
+    assert app.selectbox[0].value == "POLYCAB"
+    app.session_state["mode"] = "My portfolio"
+    app.run()
+    assert app.number_input[1].value == 5  # typed numbers survive a look at the other page
+
+
+def test_own_portfolio_with_a_new_stock(app, monkeypatch):
+    own_portfolio(app, POLYCAB=10, KEI=5, LATE=20).run()
+    assert not app.exception and "of your money is not in the risk numbers" in app.warning[0].value
+    assert "LATE had too few prices then" in text(app)
+    button(app, "Start the dates from").click().run()
+    assert not app.exception and len(app.warning) == 0 and "LATE" in app.dataframe[0].value["Symbol"].tolist()
+    made = []
+    make = report.make_pdf
+    monkeypatch.setattr(report, "make_pdf", lambda *a: made.append(a[0]) or make(*a))
+    app.button(key="open_pdf").click().run()
+    assert not app.exception and made[0][0] == ("title", "Your portfolio")
+
+
+def test_own_portfolio_what_if(app, pdf_calls):
+    own_portfolio(app, POLYCAB=10, KEI=5).run()
+    change = next(box for box in app.selectbox if box.label == "Stock to change")
+    change.set_value("KEI").run()  # one of yours: 0 shares is the first guess
+    assert not app.exception and "**KEI** from 5 to 0 shares" in text(app)
+    assert app.table[-1].value.loc["Average correlation"].tolist()[1] == "Only one stock"
+    app.number_input(key="change_KEI").set_value(50).run()
+    now, then = app.table[-1].value["Now"], app.table[-1].value["After the change"]
+    assert now["Yearly swing"] == app.metric[0].value and now["Worth today"] != then["Worth today"]
+    app.button(key="open_pdf").click().run()
+    assert ("heading", "6. What if you change it?") in pdf_calls["blocks"][0]
+    next(box for box in app.selectbox if box.label == "Stock to change").set_value("ALONE").run()
+    assert "shares. The yearly" not in text(app)  # nothing before a number is typed
+    app.number_input(key="change_ALONE").set_value(7).run()
+    assert not app.exception and "**ALONE** from 0 to 7 shares" in text(app)
+    next(box for box in app.selectbox if box.label == "Stock to change").set_value("LATE").run()
+    app.number_input(key="change_LATE").set_value(7).run()
+    assert not app.exception and "cannot be measured in these dates. LATE" in app.warning[-1].value
+    assert app.session_state["holdings"] == ["POLYCAB", "KEI"] and app.session_state["shares_KEI"] == 5
+
+
+def test_own_portfolio_next_to_indices(app, pdf_calls):
+    own_portfolio(app, POLYCAB=10, KEI=5).run()
+    table = next(each.value for each in app.dataframe if "Your beta to it" in each.value)
+    assert table["Name"].tolist() == ["Your portfolio", "Nifty 50", "Nifty 500"]
+    assert table["Yearly swing"][0] == app.metric[0].value and table["Your beta to it"][1] == app.metric[3].value
+    box = next(each for each in app.multiselect if each.label == "Compare with indices")
+    assert len(box.options) == 16
+    box.set_value(["^CRSLDX", "^NSEBANK"]).run()  # the Nifty Bank has no prices here
+    assert not app.exception and "Not shown" in text(app) and "Nifty Bank" in text(app)
+    button(app, "Start page").click().run()
+    button(app, "Analyse my portfolio").click().run()
+    assert next(each for each in app.multiselect if each.label == "Compare with indices").value == ["^CRSLDX", "^NSEBANK"]
+    app.button(key="open_pdf").click().run()
+    assert ("heading", "4. Next to the indices") in pdf_calls["blocks"][0]
+    next(each for each in app.multiselect if each.label == "Compare with indices").set_value([]).run()
+    assert not app.exception
+
+
+def test_own_portfolio_when_everything_is_sold(app):
+    own_portfolio(app, POLYCAB=10).run()
+    next(box for box in app.selectbox if box.label == "Stock to change").set_value("POLYCAB").run()
+    assert not app.exception and "Nothing is left to measure" in app.warning[-1].value
+
+
+def test_own_portfolio_from_a_file(app, pdf_calls):
+    app.session_state["opened"] = False
+    own_portfolio(app).run()
+    app.file_uploader[0].set_value(("mine.csv", b"symbol,shares\nKEI,5\nPOLYCAB,10\nGOLD,1\n", "text/csv")).run()
+    assert not app.exception and app.multiselect[0].value == ["KEI", "POLYCAB"] and [each.value for each in app.number_input] == [5, 10]
+    assert "2 stocks read" in app.warning[0].value and "GOLD" in app.warning[0].value
+    assert pdf_calls["offered"][-1][0].split() == ["symbol,shares", "KEI,5", "POLYCAB,10"]
+    button(app, "Analyse my portfolio").click().run()
+    assert not app.exception and app.header[0].value == "Your portfolio"
+
+
+def test_own_portfolio_of_only_new_stocks_says_so(app):
+    own_portfolio(app, LATE=20).run()
+    assert not app.exception and "None of these stocks has enough prices" in text(app)
+    button(app, "Start the dates from").click().run()
+    assert not app.exception and "All your risk comes from **LATE**" in text(app)
+
+
 def test_price_chart_and_comparison(app):
     days = pd.bdate_range("2010-01-01", "2026-12-24")
     candles.save("POLYCAB", pd.DataFrame({"Open": 10.0, "High": 12.0, "Low": 9.0, "Close": 11.0}, index=days))

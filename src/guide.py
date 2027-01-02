@@ -201,3 +201,45 @@ METHOD = """
 - **Prices:** stock returns include dividends and the indices do not, which favours the stocks slightly. The price
   jump on the day of a known demerger is left out. Candles are corrected for splits only. Saved prices for comparisons begin in 2019.
 """
+
+# For the page of a user's own portfolio.
+OWN_GUIDE = """
+**Interpretation.** This answers: if I had held today's portfolio in the past, how rough would it have been?
+
+- **Share of risk far above share of money:** that stock decides how your portfolio feels. Look there first.
+- **Most money in one industry:** one piece of bad news can hit much of it at once.
+- **High correlation:** many stocks, but they act almost like one.
+- **It fell more than the Nifty 50:** it took more risk than the market. That only pays if it also earned more.
+
+*Example:* a stock with 30% of the money and 50% of the risk causes half of your ups and downs on its own.
+
+**Yearly swing.** The size of normal ups and downs over a year. Most years end within one swing of the average.
+
+**A bad day (1 day in 20).** Sort all days from worst to best: on the worst 5% of them it lost this much or more. That is about once a
+month. It is not the worst case: the worst days were much worse.
+
+**Biggest fall.** The worst loss from a peak to a later low.
+
+**Beta.** 1 moves like the Nifty 50, above 1 moves more, below 1 less.
+
+**Correlation.** 1 is in step, 0 is no link, below 0 is opposite.
+"""
+
+OWN_METHOD = """
+- **Worth today:** shares × the latest closing price.
+- **Split:** today's shares of the money are used on every past day, and the line goes back to them at the end of each month. So a stock that has
+  grown a lot counts as much in the past as it does today. It is not your real profit or loss.
+- **Share of risk:** the weight of a stock × its covariance with the whole portfolio, divided by the variance of the portfolio. The parts add
+  up to 100%.
+- **Bad day:** the 5% point of the real daily returns, without assuming a bell curve.
+- **Yearly swing:** the standard deviation of daily returns, × √252 trading days. **Beta:** the covariance with the Nifty 50, divided by its variance.
+- **Covid crash:** bought on the first day of February 2020 with today's split, and never traded.
+- **New stocks:** a stock that misses more than the first 10% of the dates, or more than three trading days in a row, is left out, and
+  the page says how much of your money that is.
+- **Prices:** dividends count for stocks and not for the Nifty 50. Costs and taxes are ignored.
+- **What if you change it:** the same numbers again with the new number of shares, on the same days. Selling takes the money out of the
+  portfolio; buying brings new money in.
+- **Next to the indices:** every index is measured on the same days as your portfolio. Your beta to it: how much your portfolio moves, in %, when
+  that index moves 1%.
+- **Your list** is kept only while the page is open. It is not stored. "Save my list" puts it in a file on your own device.
+"""

@@ -7,10 +7,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src import backtest, candles, compare, demergers, explain, hosted, regimes, store
+from src import backtest, candles, compare, demergers, explain, holdings, hosted, regimes, store
 from src.clean import clean_prices, last_long_gap, late_starts
 from src.fallback_peers import industry_peers, nearest_first, suggest_peers, tidy_selection
-from src.guide import GUIDE, METHOD
+from src.guide import GUIDE, METHOD, OWN_GUIDE, OWN_METHOD
 from src.indices import INDICES
 from src.metrics import TRADING_DAYS, average_correlation, daily_returns, regression
 from src.portfolio import normalise, portfolio_risk
@@ -38,6 +38,9 @@ PERIODS = {"1D": {"days": 10}, "3M": {"months": 3}, "6M": {"months": 6}, "1Y": {
            "5Y": {"years": 5}, "Max": {"years": 100}}
 ALL_DATES = "Dates"  # the chart follows the dates of the whole page
 STRATEGIES = {"rebalanced": "rebalanced monthly", "buy_and_hold": "buy and hold"}
+OWN_INDEX_COLOURS = [GREY, OCHRE, *PEER_COLOURS[::2]]  # no peers on that page, so the indices can have clear colours
+ONE, OWN = "One stock", "My portfolio"  # what the page is about
+YOURS = "Your portfolio"
 DISCLAIMER = "For education only. Past risk does not predict future returns. This is not investment advice."
 
 st.set_page_config(page_title="Risk Tool", page_icon=":material/monitoring:", layout="wide",
@@ -233,7 +236,7 @@ def line_chart(dates, lines, height=340, value_format=",.0f", unit="", alt=""):
     show(figure, height, alt)
 
 
-def heatmap(matrix, names, alt, colour_bar=True):
+def heatmap(matrix, names, alt, colour_bar=True, first_is_special=True):
     small = len(names) <= 11
     figure = go.Figure(go.Heatmap(
         z=matrix, x=names, y=names, zmin=-1, zmax=1, colorscale=CORRELATION_COLOURS, xgap=2, ygap=2,
@@ -241,8 +244,8 @@ def heatmap(matrix, names, alt, colour_bar=True):
         hovertemplate="%{y} and %{x}: %{z:.2f}<extra></extra>"))
     figure.update_yaxes(autorange="reversed", **axis_names(names))
     figure.update_xaxes(tickangle=-45, **axis_names(names))
-    # A teal box around the row of the company, which is the first.
-    figure.add_shape(type="rect", x0=-0.5, x1=len(names) - 0.5, y0=-0.5, y1=0.5, line=dict(color=TEAL, width=3))
+    if first_is_special:  # a teal box around the row of the company
+        figure.add_shape(type="rect", x0=-0.5, x1=len(names) - 0.5, y0=-0.5, y1=0.5, line=dict(color=TEAL, width=3))
     show(figure, 160 + 26 * max(len(names), 8), alt)
 
 
@@ -345,6 +348,22 @@ def open_page(results):
     st.session_state["opened"] = results
 
 
+@st.dialog("Preview", width="medium")
+def preview(blocks, peers, subject, file_name):
+    boxes = {**{name: PDF_BOXES["index"] for name in INDICES.values()}, **{peer: PDF_BOXES["peer"] for peer in peers},
+             subject: PDF_BOXES["company"]}
+    pdf = make_pdf(blocks, f"Risk Tool. {DISCLAIMER}", boxes, subject)
+    st.download_button("Download", pdf, file_name=file_name, mime="application/pdf",
+                       icon=":material/download:", type="primary", on_click="ignore")
+    with st.container(height=600):
+        st.image(page_images(pdf), width="stretch")
+
+
+def pdf_button():
+    with st.container(key="download"):  # beside the three dots; Streamlit does not allow own items inside that menu
+        return st.button("Download PDF", icon=":material/download:", key="open_pdf")
+
+
 # ---------- Data
 
 with st.spinner("Loading the latest prices…"):
@@ -425,17 +444,85 @@ def choose_crisis():
     return stress, calm, risk_free
 
 
+def open_list():
+    """Put the stocks of the chosen file into the inputs."""
+    st.session_state["list_message"] = None
+    if not (file := st.session_state["list_file"]):
+        return
+    try:
+        found, unused = holdings.read_list(file, set(companies))
+    except ValueError as error:
+        st.session_state["list_message"] = str(error)
+        return
+    if found:
+        st.session_state["holdings"] = list(found)
+        for symbol, count in found.items():
+            st.session_state[f"shares_{symbol}"] = count
+    if unused or not found:
+        names_unused = ", ".join(unused[:10]) + (" and more" if len(unused) > 10 else "")
+        st.session_state["list_message"] = (f"{len(found)} {'stock' if len(found) == 1 else 'stocks'} read. " + (
+            f"Not used, because the stock is not in this app or the number of shares is not a whole number above 0: {names_unused}." if unused else ""))
+
+
+def choose_holdings():
+    """The stocks of an own portfolio, and how many shares of each."""
+    chosen = st.multiselect("Your stocks", companies, format_func=label, key=remember("holdings", []),
+                            placeholder="Type to add a company", filter_mode="contains", select_all=False,
+                            help=f"Only companies on the NSE: {len(companies):,} are here. Not mutual funds, gold or deposits.")
+    if chosen:
+        raw = load_prices(tuple(chosen), version)
+        prices, worth = holdings.today(raw, dict.fromkeys(chosen, 1)), holdings.today(raw, shares_held())
+        grid = st.grid(3, min_column_width=130)
+        for symbol in chosen:
+            with grid.cell():
+                st.number_input(f"{symbol}: shares", min_value=0, step=1, value=None, placeholder="Number",
+                                key=remember(f"shares_{symbol}", None))
+                if symbol in prices:
+                    st.caption(f"Price: {explain.rupees(prices[symbol], 2)}")
+                if symbol in worth:
+                    st.caption(f"Worth {explain.rupees(worth[symbol])}: **{explain.pct(worth[symbol] / worth.sum())}** of your money")
+        note(f"Prices are the closing prices of {explain.long_date(date.fromisoformat(last_price))}, not live. "
+             "Share of your money = shares × price ÷ the total of all your stocks.")
+        note("Your list is not saved anywhere: it is gone when you close or reload this page. Save it as a file to use it again.")
+    with st.container(horizontal=True):
+        if held := shares_held():
+            st.download_button("Save my list", pd.DataFrame(held.items(), columns=["symbol", "shares"]).to_csv(index=False),
+                               file_name="my-portfolio.csv", mime="text/csv", icon=":material/save:", on_click="ignore")
+        with st.popover("Open a saved list", icon=":material/folder_open:"):
+            st.file_uploader("A CSV file with the columns symbol and shares", type="csv", key="list_file", on_change=open_list, max_upload_size=1,
+                             help="A file saved here, or any CSV with these two columns. It replaces the stocks in your list. The file is not stored.")
+    if message := st.session_state.get("list_message"):
+        st.warning(message, icon=":material/warning:")
+
+
+def shares_held():
+    """{symbol: shares} for the stocks whose number is filled in."""
+    counts = {symbol: st.session_state.get(f"shares_{symbol}") for symbol in st.session_state.get("holdings", [])}
+    return {symbol: count for symbol, count in counts.items() if count}
+
+
 # ---------- Page 1: the landing page
 
-if not (st.session_state.get("opened") and st.session_state.get("company")):
+mode = st.session_state.get("mode", ONE)
+# Streamlit forgets an input that is not on the page. Keep both choices when the user switches between them.
+for key in [key for key in st.session_state if key in ("mode", "company", "holdings", "own_indices") or str(key).startswith("shares_")]:
+    st.session_state[key] = st.session_state[key]
+
+if not (st.session_state.get("opened") and (shares_held() if mode == OWN else st.session_state.get("company"))):
     open_page(False)  # if the company was cleared on the results page, wait for Analyse again
     with st.container(key="banner_start"):
         st.title("Risk Tool")
         st.markdown("How risky is an Indian stock next to its peers, and how closely do they move together? "
-                    "Choose a company to see its price since listing, its risk, and how it compares.")
+                    "Choose a company to see its price since listing, its risk, and how it compares, or put in your own portfolio.")
         left, right = st.columns([2, 3])
     with left.container(border=True, key="start_form"):
-        company = choose_company()
+        mode = st.segmented_control("What to look at", [ONE, OWN], required=True, key=remember("mode", ONE),
+                                    label_visibility="collapsed", width="stretch")
+        company = None
+        if mode == OWN:
+            choose_holdings()
+        else:
+            company = choose_company()
         if company:
             dates_place, peers_place = st.columns(2)  # beside each other, so switching peers on moves nothing
             with peers_place:
@@ -444,7 +531,8 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
             with dates_place:
                 choose_dates()
             choose_crisis()
-        st.button(f"Analyse {company or ''}", type="primary", disabled=not company, icon=":material/monitoring:",
+        ready = shares_held() if mode == OWN else company
+        st.button(f"Analyse {'my portfolio' if mode == OWN else company or ''}", type="primary", disabled=not ready, icon=":material/monitoring:",
                   width="stretch", on_click=open_page, args=[True])
     with right.container(key="picture", height="stretch"):
         st.empty()  # the picture comes from the style above; a container with nothing in it is not drawn
@@ -454,6 +542,229 @@ if not (st.session_state.get("opened") and st.session_state.get("company")):
     st.html("""<script>
         Object.keys(localStorage).filter(key => key.startsWith("stSidebarCollapsed")).forEach(key => localStorage.removeItem(key))
     </script>""", unsafe_allow_javascript=True)
+    st.stop()
+
+# ---------- Page 2, for an own portfolio
+
+def fall_table(periods):
+    """One row for each period. periods: {name: from holdings.falls, with the money it covers}."""
+    return pd.DataFrame({
+        YOURS: [explain.dated_fall(each["fall"], each["dates"]) for each in periods.values()],
+        "On today's money": [explain.rupees(each["fall"] * each["money"]) for each in periods.values()],
+        "Nifty 50": [explain.dated_fall(each["nifty"], each["nifty_dates"]) for each in periods.values()],
+        "Yours while the Nifty 50 fell": [f"{each['with_nifty']:+.1%}" for each in periods.values()]}, index=list(periods))
+
+
+if mode == OWN:
+    company, peers = YOURS, []  # the subject of this page: teal, and bold in tables
+    shares = shares_held()
+    raw = load_prices(tuple(shares), version)
+    values = holdings.today(raw, shares)  # never cached: what someone owns stays in their own session
+    total = values.sum()
+    with st.sidebar:
+        st.button("Start page", icon=":material/arrow_back:", on_click=open_page, args=[False])
+        st.header("Guide")
+        with st.expander(OWN, type="compact"):
+            st.markdown(OWN_GUIDE)
+        with st.container(key="method"), st.expander("Method and notes", icon=":material/menu_book:", type="compact"):
+            st.markdown(OWN_METHOD)
+    with st.container(key="banner_results"):
+        st.title("Risk Tool")
+        st.header(YOURS)
+        worth_text = (f"{len(values)} {'stock' if len(values) == 1 else 'stocks'} worth **{explain.rupees(total)}** at the closing prices of "
+                      f"{explain.long_date(date.fromisoformat(last_price))}.")
+        st.markdown(worth_text)
+    with st.expander("Change stocks or shares", icon=":material/edit:"):
+        choose_holdings()
+    if empty := [symbol for symbol in st.session_state["holdings"] if symbol not in shares]:
+        st.info(f"Not counted yet, because the number of shares is missing: {', '.join(empty)}.", icon=":material/info:")
+    left, right = st.columns(2)
+    with left:
+        dates = choose_dates()
+    others = right.multiselect("Compare with indices", list(INDICES), format_func=label, max_selections=len(OWN_INDEX_COLOURS),
+                               key=remember("own_indices", [store.NIFTY, "^CRSLDX"]), placeholder="Nifty 50, Nifty Bank…",
+                               select_all=False, filter_mode="contains",
+                               help=f"Up to {len(OWN_INDEX_COLOURS)}, shown in section 4. The cards always use the Nifty 50, as the whole market.")
+
+    result = holdings.analyse(raw, values, *dates)
+    skipped = result["skipped"]
+    left_out_text = ""
+    if skipped:
+        left_out_text = (f"**{explain.pct(values[list(skipped)].sum() / total, 0)} of your money is not in the risk numbers below.** "
+                         + " ".join(f"{symbol}: {why}." for symbol, why in skipped.items()))
+        st.warning(left_out_text, icon=":material/warning:")
+        can_join = [day for day in late_starts(skipped).values() if sum(used >= day for used in result["dates"]) > MIN_DAYS]
+        if can_join:
+            st.button(f"Start the dates from {explain.long_date(date.fromisoformat(max(can_join)))}", icon=":material/event_repeat:",
+                      on_click=set_dates, args=[max(can_join), dates[1]],
+                      help="Brings in the stocks that are newer than the dates above. All numbers then cover fewer days.")
+    if "error" in result:
+        st.error(result["error"], icon=":material/error:")
+        note(DISCLAIMER)
+        st.stop()
+
+    money, table = result["covered"], result["table"].sort_values("risk", ascending=False)
+    used_text = (f"Dates actually used: **{result['dates'][0]} to {result['dates'][-1]}** ({result['days']:,} daily returns). "
+                 f"Data last updated {version}. Today's split of your money is used on all past days.")
+    note(used_text)
+    warnings = big_move_texts(result["big_moves"])
+    warn_about(warnings)
+    source_text = explain.risk_source(table)
+    st.info(source_text, icon=":material/lightbulb:")
+    limit, average_bad = result["bad_day"]
+    main_numbers = [
+        ("Yearly swing (standard deviation)", explain.pct(result["swing"]),
+         f"The size of normal swings over a year: about {explain.rupees(result['swing'] * money)}. Nifty 50: {explain.pct(result['nifty_swing'])}."),
+        ("A bad day (1 day in 20)", explain.rupees(limit * money),
+         f"On 1 day in 20 it moved by {explain.pct(limit)} or worse, and by {explain.pct(average_bad)} on the average of those days. "
+         f"Nifty 50: {explain.pct(result['nifty_bad_day'][0])}."),
+        ("Biggest fall (maximum drawdown)", explain.pct(result["falls"]["fall"]),
+         f"From a peak to the lowest value after it: {explain.rupees(result['falls']['fall'] * money)} on today's money. "
+         f"Nifty 50: {explain.pct(result['falls']['nifty'])}."),
+        ("Beta to the Nifty 50", f"{result['beta']:.2f}", "Its average move, in %, when the Nifty 50 moves 1%.")]
+    row = cards(4)
+    for card in main_numbers:
+        number(row, *card)
+
+    st.header("1. Where does the risk come from?")
+    figure = go.Figure()
+    for column, name, colour in [("money", "Share of your money", PEER_BAR), ("risk", "Share of the risk", TEAL)]:
+        figure.add_bar(y=table.index, x=table[column] * 100, name=name, orientation="h", marker=dict(color=colour, cornerradius=4),
+                       texttemplate="%{x:.0f}%", textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:.1f}%")
+    figure.update_layout(bargap=0.4, bargroupgap=0.15)
+    figure.update_yaxes(autorange="reversed", showgrid=False)  # the most risk on top
+    figure.update_xaxes(ticksuffix="%", range=[min(0, table["risk"].min() * 120), table[["money", "risk"]].max().max() * 112])
+    show(figure, 90 + 70 * len(table), source_text.replace("*", ""))
+    holdings_table = pd.DataFrame({
+        "Symbol": table.index, "Shares": [f"{shares[symbol]:,}" for symbol in table.index],
+        "Price": [explain.rupees(values[symbol] / shares[symbol], 2) for symbol in table.index],
+        "Worth today": [explain.rupees(values[symbol]) for symbol in table.index],
+        "Share of money": table["money"].map(explain.pct), "Share of risk": table["risk"].map(explain.pct),
+        "Yearly swing": table["swing"].map(explain.pct), "Beta": table["beta"].map("{:.2f}".format)}).reset_index(drop=True)
+    st.dataframe(holdings_table.style.map(name_box, subset=["Symbol"]), hide_index=True)
+    RISK_NOTE = ("Share of money: shares × price, divided by the total of the stocks in this table. "
+                 + (f"Without {', '.join(skipped)}, so it is higher than the share of all your money. " if skipped else "")
+                 + "Share of risk: how much of the portfolio's swings each stock brings. Above its share of money: riskier than its size. "
+                 "Below zero: it tends to rise when the others fall, so it softens them.")
+    note(RISK_NOTE)
+
+    st.header("2. Is too much in one place?")
+    industry = universe.set_index("symbol")["industry"].reindex(values.index).fillna("").replace("", "Not known")
+    by_industry = values.groupby(industry).agg(["sum", "count"]).sort_values("sum", ascending=False)
+    industry_text = (f"The most is in **{by_industry.index[0]}**: **{explain.pct(by_industry['sum'].iloc[0] / total, 0)}** of your money.")
+    industry_table = pd.DataFrame({
+        "Industry": by_industry.index, "Stocks": [", ".join(values.index[industry == name]) for name in by_industry.index],
+        "Share of money": [explain.pct(each / total) for each in by_industry["sum"]]})
+    INDUSTRY_NOTE = "Yahoo's industries are narrow: a bank and a lender count as two, although they often fall together. The correlation shows that."
+    st.markdown(industry_text)
+    st.table(industry_table, hide_index=True)
+    note(INDUSTRY_NOTE)
+
+    together_texts = []
+    if result["average"] is not None:
+        st.header("3. Do they fall together?")
+        together_texts = [f"The average correlation is **{result['average']:.2f}**: {explain.togetherness(result['average'])}.",
+                          explain.diversification(result["risk"])]
+        for each in together_texts:
+            st.markdown(each)
+        heatmap(result["correlation"].to_numpy(), result["members"], f"Correlation heatmap, average {result['average']:.2f}",
+                first_is_special=False)
+
+    st.header("4. Next to the indices")
+    crash = holdings.crash(raw, values)
+    beside, index_curves, no_prices = holdings.against(load_prices(tuple(s for s in others if s != store.NIFTY), version), result, crash,
+                                                       {symbol: INDICES[symbol] for symbol in others})
+    growth_lines = {YOURS: (result["curve"], TEAL),
+                    **{name: (curve, colour) for (name, curve), colour in zip(index_curves.items(), OWN_INDEX_COLOURS)}}
+    line_chart(result["dates"], growth_lines, alt="From 100: " + ", ".join(f"{name} ends at {line.iloc[-1]:.0f}" for name, (line, _) in growth_lines.items()))
+    if nearest := explain.nearest_index(beside):
+        st.markdown(nearest)
+    if no_prices:
+        st.info(f"Not shown, because there are not enough prices in these dates: {', '.join(no_prices)}.", icon=":material/info:")
+    plain = lambda value: "–" if pd.isna(value) else f"{value:.2f}"
+    index_table = pd.DataFrame({
+        "Name": beside.index, "Total return": beside["total_return"].map(explain.pct), "Yearly swing": beside["swing"].map(explain.pct),
+        "A bad day": beside["bad_day"].map(explain.pct), "Biggest fall": beside["fall"].map(explain.pct),
+        **({"Fall in Covid crash": ["–" if pd.isna(value) else explain.pct(value) for value in beside["crash"]]} if crash else {}),
+        "Your beta to it": beside["beta"].map(plain),
+        "Correlation with yours": beside["correlation"].map(plain)}).reset_index(drop=True)
+    st.dataframe(index_table.style.map(name_box, subset=["Name"]), hide_index=True)
+    INDEX_NOTE = ("All lines start at 100 and cover the same days. Dividends count for your stocks but not for the indices, which lifts your line by "
+                  "about 1% a year. People often buy a stock after it did well, which flatters it too.")
+    note(INDEX_NOTE)
+
+    st.header("5. How far did it fall?")
+    periods = {"In the dates above": {**result["falls"], "money": money}}
+    crash_text = "None of these stocks has enough prices in the Covid crash of 2020, so that is not shown."
+    if crash:
+        periods["Covid crash, Feb to Apr 2020"] = {**crash, "money": crash["covered"] * total}
+        missing = [symbol for symbol in values.index if symbol not in crash["members"]]
+        crash_text = (f"The Covid row covers only {explain.pct(crash['covered'], 0)} of your money: {', '.join(missing)} had too few prices then."
+                      if missing else "")
+    falls_shown = fall_table(periods)
+    st.table(falls_shown)
+    FALL_NOTE = ("Each fall has its own dates, from the highest close to the lowest after it. The last column uses the "
+                 "Nifty's dates for your portfolio too; + means it rose. This is what today's split would have gone through, not what you really "
+                 "earned or lost.")
+    if crash_text:
+        st.info(crash_text, icon=":material/info:")
+    note(FALL_NOTE)
+
+    st.header("6. What if you change it?")
+    st.markdown("Buy, sell or add one stock here, only to see what it does to the risk. Your list stays as it is.")
+    place, number_place = st.columns([2, 1], vertical_alignment="bottom")
+    changed = place.selectbox("Stock to change", [*values.index, *(symbol for symbol in companies if symbol not in values.index)], index=None,
+                              format_func=label, filter_mode="contains", placeholder="One of yours, or a new one", key="change_stock")
+    change_blocks = []
+    if changed:
+        held = shares.get(changed, 0)
+        count = number_place.number_input(f"Shares after the change (now {held:,})", min_value=0, step=1, value=0 if held else None,
+                                          placeholder="Number", key=f"change_{changed}")
+        if count is not None and count != held:
+            new_shares = {symbol: number for symbol, number in {**shares, changed: count}.items() if number}
+            change_raw = load_prices(tuple(sorted({*shares, changed})), version)
+            new_values = holdings.today(change_raw, new_shares)
+            before, after, unusable = holdings.before_and_after(change_raw, values, new_values, *dates)
+            if changed in unusable:
+                st.warning(f"This change cannot be measured in these dates. {changed}: {unusable[changed]}.", icon=":material/warning:")
+            elif before is None or "error" in before or "error" in after:
+                st.warning("Nothing is left to measure after this change: no other stock has enough prices in these dates.", icon=":material/warning:")
+            else:
+                change_text = (f"**{changed}** from {held:,} to {count:,} shares. " + explain.change_effect(before["swing"], after["swing"]))
+                st.info(change_text, icon=":material/compare_arrows:")
+                change_table = pd.DataFrame({name: {
+                    "Worth today": explain.rupees(each["covered"]),
+                    "Yearly swing": explain.pct(each["swing"]),
+                    "A bad day (1 day in 20)": f"{explain.pct(each['bad_day'][0])} ({explain.rupees(each['bad_day'][0] * each['covered'])})",
+                    "Biggest fall": explain.pct(each["falls"]["fall"]),
+                    "Beta to the Nifty 50": f"{each['beta']:.2f}",
+                    "Average correlation": "Only one stock" if each["average"] is None else f"{each['average']:.2f}",
+                    "Most risk comes from": f"{each['table']['risk'].idxmax()} ({explain.pct(each['table']['risk'].max(), 0)})",
+                } for name, each in [("Now", before), ("After the change", after)]})
+                st.table(change_table)
+                CHANGE_NOTE = (f"Both columns use the same days, {before['dates'][0]} to {before['dates'][-1]}"
+                               + (f", and leave out {', '.join(unusable)}" if unusable else "") + ". "
+                               "Money from a sale leaves the portfolio, and new shares are paid with new money, so compare the % first and the ₹ second. "
+                               "Less risk does not make a better portfolio: this says nothing about future gains.")
+                note(CHANGE_NOTE)
+                change_blocks = [("heading", "6. What if you change it?"), ("text", change_text),
+                                 ("table", change_table.rename_axis("Number").reset_index()), ("note", CHANGE_NOTE)]
+    note(DISCLAIMER)
+
+    if pdf_button():
+        preview([
+            ("title", YOURS), ("text", worth_text), ("note", used_text.replace("*", "")),
+            *([("text", left_out_text)] if skipped else []), ("heading", "The main numbers"), ("text", source_text),
+            ("table", pd.DataFrame(main_numbers, columns=["Number", "Value", "What it is"])), *(("note", text) for text in warnings),
+            ("heading", "1. Where does the risk come from?"), ("table", holdings_table), ("note", RISK_NOTE),
+            ("heading", "2. Is too much in one place?"), ("text", industry_text), ("table", industry_table), ("note", INDUSTRY_NOTE),
+            *([("heading", "3. Do they fall together?"), *(("text", text) for text in together_texts),
+               ("heatmap", (result["correlation"].to_numpy(), result["members"], CORRELATION_COLOURS))] if together_texts else []),
+            ("heading", "4. Next to the indices"), ("lines", (result["dates"], growth_lines)), *([("text", nearest)] if nearest else []),
+            ("table", index_table), ("note", INDEX_NOTE), ("heading", "5. How far did it fall?"),
+            ("table", falls_shown.rename_axis("Period").reset_index()), *([("note", crash_text)] if crash_text else []), ("note", FALL_NOTE), *change_blocks,
+            ("new_page", None), ("heading", "Guide: what each number means"), ("text", OWN_GUIDE),
+            ("heading", "Method and notes"), ("text", OWN_METHOD)], values.index, YOURS, f"my-portfolio-risk-{result['dates'][-1]}.pdf")
     st.stop()
 
 # ---------- Page 2: the results
@@ -1072,17 +1383,5 @@ def research():
     return [*blocks, ("heading", "Method and notes"), ("text", METHOD)]
 
 
-@st.dialog("Preview", width="medium")
-def preview(blocks):
-    boxes = {**{name: PDF_BOXES["index"] for name in INDICES.values()}, **{peer: PDF_BOXES["peer"] for peer in peers},
-             company: PDF_BOXES["company"]}
-    pdf = make_pdf(blocks, f"Risk Tool. {DISCLAIMER}", boxes, company)
-    st.download_button("Download", pdf, file_name=f"{company}-risk-{result['end']}.pdf", mime="application/pdf",
-                       icon=":material/download:", type="primary", on_click="ignore")
-    with st.container(height=600):
-        st.image(page_images(pdf), width="stretch")
-
-
-with st.container(key="download"):  # beside the three dots; Streamlit does not allow own items inside that menu
-    if st.button("Download PDF", icon=":material/download:", key="open_pdf"):
-        preview(research())
+if pdf_button():
+    preview(research(), peers, company, f"{company}-risk-{result['end']}.pdf")

@@ -6,6 +6,40 @@ def pct(value, digits=1):
     return f"{value * 100:.{digits}f}%"
 
 
+def rupees(value, decimals=0):
+    """₹12,34,567: after the last three digits, Indian numbers are grouped in twos."""
+    digits, point, paise = f"{abs(value):.{decimals}f}".partition(".")
+    head, tail = digits[:-3], digits[-3:]
+    pairs = [head[max(0, end - 2):end] for end in range(len(head), 0, -2)][::-1]
+    return f"{'-' if value < 0 else ''}₹{','.join([*pairs, tail])}{point}{paise}"
+
+
+def risk_source(table):
+    """Which holding brings the most risk. table: money and risk, as shares of 1, one row for each stock."""
+    if len(table) == 1:
+        return f"All your risk comes from **{table.index[0]}**: no other stock can soften its falls."
+    top = table["risk"].idxmax()
+    money, risk = table.loc[top, ["money", "risk"]]
+    if risk - money < 0.05:
+        return f"Your risk is spread about the same as your money. The most comes from **{top}**: **{pct(risk, 0)}** of the risk, with **{pct(money, 0)}** of the money."
+    return f"**{top}** brings **{pct(risk, 0)}** of the risk with **{pct(money, 0)}** of the money."
+
+
+def nearest_index(table):
+    """Which index the portfolio moves with the most. table: from holdings.against, the portfolio first."""
+    together = table["correlation"].iloc[1:]
+    if len(together) < 2:
+        return ""
+    return f"Of these, your portfolio moves most like the **{together.idxmax()}** (correlation **{together.max():.2f}**)."
+
+
+def change_effect(before, after):
+    """What a change does to the yearly swing."""
+    if abs(after - before) < 0.001:
+        return f"The yearly swing stays about the same: **{pct(after)}**."
+    return f"The yearly swing goes **{'up' if after > before else 'down'}** from **{pct(before)}** to **{pct(after)}**."
+
+
 def togetherness(correlation):
     if correlation >= 0.6:
         return "they usually rise and fall on the same days"

@@ -15,6 +15,8 @@ Pick any company on the NSE. Switch on "Compare with peers" and the dashboard su
 7. **Backtest:** what ₹1,00,000 would have become
 8. **Calm versus stress** (off until you switch it on): the biggest falls and the same correlations before and during the Covid crash
 
+**My portfolio.** On the start page you can also put in your own stocks and the number of shares of each. You then see how much the whole portfolio swings, what a bad day costs in rupees, which stock brings the most risk, how much money is in each industry, whether the stocks fall together, and the biggest fall, also in the Covid crash. It uses today's split of the money on past prices, so it is not your real profit or loss. You can put it next to up to four of the 16 NSE indices (Nifty 50, Nifty 500, Nifty Bank and so on). You can also try a change (buy, sell or add one stock) and see the risk before and after. The list is never stored by the app, but you can save it as a CSV file (columns `symbol` and `shares`) and open it again later.
+
 *For education only. Past risk does not predict future returns. This is not investment advice.*
 
 ## Run it
@@ -189,6 +191,7 @@ On Streamlit Community Cloud, choose this repository and `app.py`.
 | `src/indices.py` | The list of Nifty indices |
 | `src/candles.py`, `src/fetch_candles.py` | Read and download the candles |
 | `src/portfolio.py` | Portfolio risk and diversification |
+| `src/holdings.py` | The risk of your own portfolio |
 | `src/regimes.py` | Calm versus stress, rolling correlation |
 | `src/backtest.py` | The three strategies |
 | `src/demergers.py`, `src/fetch_actions.py` | Correct demergers and missed splits; read new ones from NSE |
