@@ -207,7 +207,7 @@ OWN_GUIDE = """
 **Interpretation.** This answers: if I had held today's portfolio in the past, how rough would it have been?
 
 - **Share of risk far above share of money:** that stock decides how your portfolio feels. Look there first.
-- **Most money in one industry:** one piece of bad news can hit much of it at once.
+- **Most money in one sector or industry:** one piece of bad news can hit much of it at once.
 - **High correlation:** many stocks, but they act almost like one.
 - **It fell more than the Nifty 50:** it took more risk than the market. That only pays if it also earned more.
 

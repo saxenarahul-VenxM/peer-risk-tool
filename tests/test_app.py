@@ -1,4 +1,5 @@
 """Run the real dashboard page against a small made-up database."""
+import ast
 import json
 import re
 import tomllib
@@ -305,6 +306,25 @@ def test_own_portfolio_with_a_new_stock(app, monkeypatch):
     monkeypatch.setattr(report, "make_pdf", lambda *a: made.append(a[0]) or make(*a))
     app.button(key="open_pdf").click().run()
     assert not app.exception and made[0][0] == ("title", "Your portfolio")
+
+
+def test_no_line_prints_itself():
+    # Streamlit shows the value of any line that is only an expression, except a call. AppTest does not show this.
+    tree = ast.parse((Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8"))
+    loose = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Expr) and not isinstance(node.value, (ast.Call, ast.Constant))]
+    assert not loose
+
+
+def test_own_portfolio_adds_up_a_sector_across_its_industries(app, pdf_calls):
+    store.write_rows("UPDATE universe SET sector = ?, industry = ? WHERE symbol = ?",
+                     [("Financial Services", "Banks", "POLYCAB"), ("Financial Services", "Insurance", "KEI")])
+    own_portfolio(app, POLYCAB=10, KEI=10, ALONE=10).run()
+    sectors, industries = [each.value for each in app.table if "Share of money" in each.value][:2]
+    assert not app.exception and sectors["Sector"].tolist() == ["Financial Services", "Not known"]
+    assert sectors["Stocks"].tolist() == ["POLYCAB, KEI", "ALONE"] and len(industries) == 3
+    assert "The biggest sector is **Financial Services**" in text(app)
+    app.button(key="open_pdf").click().run()
+    assert sum(kind == "table" and "Sector" in block for kind, block, *_ in pdf_calls["blocks"][0]) == 1
 
 
 def test_own_portfolio_what_if(app, pdf_calls):

@@ -659,16 +659,22 @@ if mode == OWN:
     note(RISK_NOTE)
 
     st.header("2. Is too much in one place?")
-    industry = universe.set_index("symbol")["industry"].reindex(values.index).fillna("").replace("", "Not known")
-    by_industry = values.groupby(industry).agg(["sum", "count"]).sort_values("sum", ascending=False)
-    industry_text = (f"The most is in **{by_industry.index[0]}**: **{explain.pct(by_industry['sum'].iloc[0] / total, 0)}** of your money.")
-    industry_table = pd.DataFrame({
-        "Industry": by_industry.index, "Stocks": [", ".join(values.index[industry == name]) for name in by_industry.index],
-        "Share of money": [explain.pct(each / total) for each in by_industry["sum"]]})
-    INDUSTRY_NOTE = "Yahoo's industries are narrow: a bank and a lender count as two, although they often fall together. The correlation shows that."
-    st.markdown(industry_text)
-    st.table(industry_table, hide_index=True)
-    note(INDUSTRY_NOTE)
+    place_blocks = []
+    for column, title in [("sector", "Sector"), ("industry", "Industry")]:
+        place = universe.set_index("symbol")[column].reindex(values.index).fillna("").replace("", "Not known")
+        split = values.groupby(place).sum().sort_values(ascending=False)
+        place_blocks += [
+            ("text", f"The biggest {column} is **{split.index[0]}**: **{explain.pct(split.iloc[0] / total, 0)}** of your money."),
+            ("table", pd.DataFrame({title: split.index, "Stocks": [", ".join(values.index[place == name]) for name in split.index],
+                                    "Share of money": [explain.pct(each / total) for each in split]}))]
+    for kind, block in place_blocks:
+        if kind == "text":
+            st.markdown(block)
+        else:
+            st.table(block, hide_index=True)
+    PLACE_NOTE = ("A sector is a wide group and an industry is a narrow part of it: a bank and an insurer are two industries in one sector. "
+                  "Stocks of one sector often fall together; the correlation shows how much yours do. Both names come from Yahoo.")
+    note(PLACE_NOTE)
 
     together_texts = []
     if result["average"] is not None:
@@ -767,7 +773,7 @@ if mode == OWN:
             *([("text", left_out_text)] if skipped else []), ("heading", "The main numbers"), ("text", source_text),
             ("table", pd.DataFrame(main_numbers, columns=["Number", "Value", "What it is"])), *(("note", text) for text in warnings),
             ("heading", "1. Where does the risk come from?"), ("table", holdings_table), ("note", RISK_NOTE),
-            ("heading", "2. Is too much in one place?"), ("text", industry_text), ("table", industry_table), ("note", INDUSTRY_NOTE),
+            ("heading", "2. Is too much in one place?"), *place_blocks, ("note", PLACE_NOTE),
             *([("heading", "3. Do they fall together?"), *(("text", text) for text in together_texts),
                ("heatmap", (result["correlation"].to_numpy(), result["members"], CORRELATION_COLOURS))] if together_texts else []),
             ("heading", "4. Next to the indices"), ("lines", (result["dates"], growth_lines)), *([("text", nearest)] if nearest else []),
