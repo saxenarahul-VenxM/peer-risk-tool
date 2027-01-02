@@ -239,8 +239,10 @@ def line_chart(dates, lines, height=340, value_format=",.0f", unit="", alt=""):
 def heatmap(matrix, names, alt, colour_bar=True, first_is_special=True):
     small = len(names) <= 11
     figure = go.Figure(go.Heatmap(
-        z=matrix, x=names, y=names, zmin=-1, zmax=1, colorscale=CORRELATION_COLOURS, xgap=2, ygap=2,
-        texttemplate="%{z:.2f}" if small else None, showscale=colour_bar, colorbar=dict(title="Correlation", thickness=12),
+        z=matrix, x=names, y=names, zmin=-1, zmax=1, colorscale=CORRELATION_COLOURS, xgap=2 if small else 1, ygap=2 if small else 1,
+        texttemplate="%{z:.2f}" if small else None, showscale=colour_bar,
+        # many names need the whole width, above all on a phone, so the colour bar goes on top
+        colorbar=dict(title="Correlation", thickness=12, **({} if small else dict(orientation="h", y=1, yanchor="bottom"))),
         hovertemplate="%{y} and %{x}: %{z:.2f}<extra></extra>"))
     figure.update_yaxes(autorange="reversed", **axis_names(names))
     figure.update_xaxes(tickangle=-45, **axis_names(names))
@@ -329,6 +331,11 @@ def as_dates(window):
 def set_dates(start, end):
     st.session_state["dates"] = as_dates((start, end))
     chart_follows_dates()
+
+
+def offer_usual_dates(place, chosen):
+    if chosen != default_dates:
+        place.button("Back to the last 5 years", icon=":material/undo:", type="tertiary", on_click=set_dates, args=default_dates)
 
 
 def set_windows(calm, stress):
@@ -472,18 +479,16 @@ def choose_holdings():
     if chosen:
         raw = load_prices(tuple(chosen), version)
         prices, worth = holdings.today(raw, dict.fromkeys(chosen, 1)), holdings.today(raw, shares_held())
+        # Lines that belong together are one element: Streamlit puts a wide gap between two.
         grid = st.grid(3, min_column_width=130)
         for symbol in chosen:
             with grid.cell():
                 st.number_input(f"{symbol}: shares", min_value=0, step=1, value=None, placeholder="Number",
                                 key=remember(f"shares_{symbol}", None))
-                if symbol in prices:
-                    st.caption(f"Price: {explain.rupees(prices[symbol], 2)}")
+                facts = [f"Price: {explain.rupees(prices[symbol], 2)}"] if symbol in prices else []
                 if symbol in worth:
-                    st.caption(f"Worth {explain.rupees(worth[symbol])}: **{explain.pct(worth[symbol] / worth.sum())}** of your money")
-        note(f"Prices are the closing prices of {explain.long_date(date.fromisoformat(last_price))}, not live. "
-             "Share of your money = shares × price ÷ the total of all your stocks.")
-        note("Your list is not saved anywhere: it is gone when you close or reload this page. Save it as a file to use it again.")
+                    facts.append(f"Worth {explain.rupees(worth[symbol])}: **{explain.pct(worth[symbol] / worth.sum())}** of your money")
+                st.caption("  \n".join(facts))
     with st.container(horizontal=True):
         if held := shares_held():
             st.download_button("Save my list", pd.DataFrame(held.items(), columns=["symbol", "shares"]).to_csv(index=False),
@@ -493,6 +498,10 @@ def choose_holdings():
                              help="A file saved here, or any CSV with these two columns. It replaces the stocks in your list. The file is not stored.")
     if message := st.session_state.get("list_message"):
         st.warning(message, icon=":material/warning:")
+    if chosen:
+        note(f"Prices are the closing prices of {explain.long_date(date.fromisoformat(last_price))}, not live. "
+             "Share of your money = shares × price ÷ the total of all your stocks.  \n"
+             "\\* Your list is not saved anywhere: it is gone when you close or reload this page. Save it as a file to use it again.")
 
 
 def shares_held():
@@ -581,6 +590,7 @@ if mode == OWN:
     left, right = st.columns(2)
     with left:
         dates = choose_dates()
+    offer_usual_dates(left, dates)
     others = right.multiselect("Compare with indices", list(INDICES), format_func=label, max_selections=len(OWN_INDEX_COLOURS),
                                key=remember("own_indices", [store.NIFTY, "^CRSLDX"]), placeholder="Nifty 50, Nifty Bank…",
                                select_all=False, filter_mode="contains",
@@ -853,8 +863,7 @@ key_place = left.empty()
 with right:
     dates = choose_dates(label_visibility="collapsed")  # a change here changes the whole page
 skipped_place = st.container(key="skipped", horizontal=True, horizontal_alignment="right")
-if dates != default_dates:
-    skipped_place.button("Back to the last 5 years", icon=":material/undo:", type="tertiary", on_click=set_dates, args=default_dates)
+offer_usual_dates(skipped_place, dates)
 left, right = st.columns(2, vertical_alignment="center")
 left.header("Price")
 with right:
@@ -1219,7 +1228,7 @@ with backtest_tab:
         st.info("These dates cover less than a year, so the annualised return stretches a short run into a full year. "
                 "Go by the total return instead.", icon=":material/info:")
     if has_peers:
-        note("Today's peers were chosen with hindsight, which flatters the two peer lines.")
+        note("Today's peers were chosen with hindsight, which flatters the first two lines.")
 
 # ---------- 8. Calm and stress, only if switched on
 
@@ -1233,7 +1242,7 @@ if crisis_on:
         st.header("8. Does it hold in a crisis?")
         windows = compare_choice(company, tuple(peers), calm, stress, own_weights, version)
         if (calm, stress) != (regimes.CALM, regimes.STRESS):
-            st.button("Back to the Covid crash", icon=":material/undo:", type="tertiary", on_click=set_windows,
+            st.button("Back to the usual dates", icon=":material/undo:", type="tertiary", on_click=set_windows,
                       args=[regimes.CALM, regimes.STRESS])
         if not peers:
             need_a_peer("crisis")
@@ -1242,7 +1251,7 @@ if crisis_on:
             if later := later_fall(company, tuple(peers), version):
                 later_calm, later_stress, fall = later
                 first, last = (explain.long_date(date.fromisoformat(day)) for day in later_stress)
-                st.button(f"Use a later fall: {first} to {last}", icon=":material/event_repeat:", on_click=set_windows,
+                st.button(f"Use the fall of {first} to {last}", icon=":material/event_repeat:", on_click=set_windows,
                           args=[later_calm, later_stress])
                 note(f"The Nifty 50 fell {explain.pct(-fall)} then. It is the biggest fall with enough earlier prices of {company} "
                      "and a peer to compare with.")
@@ -1362,7 +1371,7 @@ def research():
                ("note", "Value of ₹1 lakh (₹100,000) invested on the first day. Costs and taxes are ignored."),
                ("table", named(backtest_table, "Strategy"))]
     if has_peers:
-        blocks += [("note", "Today's peers were chosen with hindsight, which flatters the two peer lines.")]
+        blocks += [("note", "Today's peers were chosen with hindsight, which flatters the first two lines.")]
 
     if crisis_on:
         blocks += [("heading", "8. Does it hold in a crisis?")]

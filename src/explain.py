@@ -7,11 +7,11 @@ def pct(value, digits=1):
 
 
 def rupees(value, decimals=0):
-    """₹12,34,567: after the last three digits, Indian numbers are grouped in twos."""
+    """₹12,34,567: after the last three digits, Indian numbers are grouped in twos. An invisible joiner keeps the minus on the ₹'s line."""
     digits, point, paise = f"{abs(value):.{decimals}f}".partition(".")
     head, tail = digits[:-3], digits[-3:]
     pairs = [head[max(0, end - 2):end] for end in range(len(head), 0, -2)][::-1]
-    return f"{'-' if value < 0 else ''}₹{','.join([*pairs, tail])}{point}{paise}"
+    return f"{'-\u2060' if value < 0 else ''}₹{','.join([*pairs, tail])}{point}{paise}"
 
 
 def risk_source(table):

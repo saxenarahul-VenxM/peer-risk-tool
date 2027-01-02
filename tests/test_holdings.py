@@ -106,7 +106,7 @@ def test_a_wrong_file_gets_a_clear_message(bad):
 
 def test_rupees_are_grouped_the_indian_way():
     assert [explain.rupees(value) for value in (0, 999, 1000, 123456, 12345678.6, -54321)] == [
-        "₹0", "₹999", "₹1,000", "₹1,23,456", "₹1,23,45,679", "-₹54,321"]
+        "₹0", "₹999", "₹1,000", "₹1,23,456", "₹1,23,45,679", "-\u2060₹54,321"]
     assert explain.rupees(1234.5, 2) == "₹1,234.50" and explain.rupees(0.999, 2) == "₹1.00"
 
 

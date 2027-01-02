@@ -5,8 +5,9 @@ import pytest
 from src import report
 
 
+@pytest.mark.parametrize("text", ["1.00", "-25.2% (5 February 2020 to 23 March 2020), and some more words"])
 @pytest.mark.parametrize("lines_before", range(0, 50, 7))
-def test_a_heading_stays_on_the_page_of_its_table(monkeypatch, lines_before):
+def test_a_heading_stays_on_the_page_of_its_table(monkeypatch, lines_before, text):
     pages = []
     for name in ("draw_heading", "draw_table"):
         original = getattr(report.Report, name)
@@ -16,9 +17,17 @@ def test_a_heading_stays_on_the_page_of_its_table(monkeypatch, lines_before):
             original(self, content)
             pages.append(self.page_no())
         monkeypatch.setattr(report.Report, name, spy)
-    table = pd.DataFrame({"Company": list("ABCDEF"), "Beta": ["1.00"] * 6})
+    table = pd.DataFrame({"Company": list("ABCDEF"), "Beta": [text] * 6, "Fall": [text] * 6, "Worst": [text] * 6})
     report.make_pdf([*[("text", "A line.")] * lines_before, ("heading", "Peers"), ("text", "All."), ("table", table)], "Footer")
     assert len(set(pages)) == 1
+
+
+def test_a_note_does_not_leave_a_line_on_the_next_page():
+    for lines_before in range(30, 40):
+        pdf = report.make_pdf([*[("text", "A line.")] * lines_before, ("note", "first " + "word " * 80 + "last")], "Footer")
+        with pypdfium2.PdfDocument(pdf) as document:
+            pages = [page.get_textpage().get_text_range() for page in document]
+        assert [("first" in page) == ("last" in page) for page in pages] == [True] * len(pages)
 
 
 def test_bullets_and_italics_are_ready_for_the_pdf():

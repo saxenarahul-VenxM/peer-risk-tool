@@ -167,11 +167,11 @@ def test_later_fall_button_fills_in_the_windows(app, monkeypatch):
     app.session_state["company"], app.session_state["crisis_on"] = "LATE", True
     app.session_state["peers_LATE"] = ["KEI"]
     app.run()
-    button = next(each for each in app.button if each.label.startswith("Use a later fall"))
+    button = next(each for each in app.button if each.label.startswith("Use the fall of"))
     assert "fell 12.0% then" in text(app)
     button.click().run()
     assert not app.exception and "In the stress window (2 February 2026 to 30 April 2026)" in text(app)
-    next(each for each in app.button if each.label == "Back to the Covid crash").click().run()
+    next(each for each in app.button if each.label == "Back to the usual dates").click().run()
     assert not app.exception and "LATE has too few prices" in text(app)
 
 
@@ -299,6 +299,7 @@ def test_own_portfolio_with_a_new_stock(app, monkeypatch):
     assert "LATE had too few prices then" in text(app)
     button(app, "Start the dates from").click().run()
     assert not app.exception and len(app.warning) == 0 and "LATE" in app.dataframe[0].value["Symbol"].tolist()
+    assert button(app, "Back to the last 5 years")
     made = []
     make = report.make_pdf
     monkeypatch.setattr(report, "make_pdf", lambda *a: made.append(a[0]) or make(*a))

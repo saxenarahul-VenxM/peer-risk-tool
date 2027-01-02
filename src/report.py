@@ -3,6 +3,7 @@
 The page hands over a list of blocks, in order: [(kind, content), ...]. Each kind has a draw_ method below.
 """
 import io
+import math
 import re
 from pathlib import Path
 from threading import Lock
@@ -41,7 +42,10 @@ class Report(FPDF):
     def write_line(self, text, size, style="", colour=INK, gap=0.0, markdown=False):
         self.set_font("body", style, size)
         self.set_text_color(*colour)
-        self.multi_cell(WIDTH, size * 0.53, text, markdown=markdown, align="L", new_x="LMARGIN", new_y="NEXT")
+        look = dict(w=WIDTH, h=size * 0.53, text=text, markdown=markdown, align="L", new_x="LMARGIN", new_y="NEXT")
+        if self.will_page_break(self.multi_cell(**look, dry_run=True, output="HEIGHT")):
+            self.add_page()  # so no paragraph leaves one line on the next page
+        self.multi_cell(**look)
         self.ln(gap)
 
     # ---------- One method for each kind of block
@@ -124,7 +128,15 @@ def room_for(kind, content):
     if kind == "text":
         return sum(5 * (len(paragraph) // 100 + 1) + 2 for paragraph in paragraphs(content))
     return {"lines": lambda: 70, "dots": lambda: 80, "bars": lambda: 22 + 7 * len(content[0]),
-            "heatmap": lambda: 34 + 7.5 * max(len(content[1]), 4), "table": lambda: 8 * (len(content) + 1)}.get(kind, lambda: 12)()
+            "heatmap": lambda: 34 + 7.5 * max(len(content[1]), 4), "table": lambda: table_room(content)}.get(kind, lambda: 12)()
+
+
+def table_room(frame):
+    """Long texts wrap, so the lines of each row are counted, with about 1.75 mm for a letter."""
+    rows = [[1.75 * len(str(value)) for value in row] for row in [frame.columns, *frame.itertuples(index=False)]]
+    widths = [min(max(column), 55) + 4 for column in zip(*rows)]
+    share = WIDTH / sum(widths)
+    return sum(3 + 5 * max(math.ceil(value / (width * share - 2)) for value, width in zip(row, widths)) for row in rows)
 
 
 def room_together(blocks):
@@ -194,7 +206,8 @@ def bar_figure(values, colours, middle):
     """Yearly swings, one bar for each company, and a line at the middle value of the peers."""
     figure, axes = empty_figure(0.9 + 0.3 * len(values))
     bars = axes.barh(values.index, values * 100, color=colours, height=0.7)
-    axes.bar_label(bars, [f"{value * 100:.1f}%" for value in values], padding=3, fontsize=8)
+    axes.bar_label(bars, [f"{value * 100:.1f}%" for value in values], padding=3, fontsize=8,
+                   bbox=dict(facecolor="white", edgecolor="none", pad=1))  # so the dashed line does not cross a number
     axes.axvline(middle * 100, color="#6f5a50", linestyle="--", linewidth=1.4)
     axes.set_title(f"Dashed line: middle value of the peers, {middle * 100:.1f}%", fontsize=8, color="#6f5a50", loc="left")
     axes.set_xticks([])
