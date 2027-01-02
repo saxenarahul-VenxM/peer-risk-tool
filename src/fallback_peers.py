@@ -38,18 +38,27 @@ def fetch_industry(sector, industry):
     from yfinance import EquityQuery
 
     query = EquityQuery("and", [EquityQuery("eq", ["region", "in"]),
-                                EquityQuery("eq", ["exchange", "NSI"]),
+                                EquityQuery("is-in", ["exchange", "NSI", "BSE"]),
                                 EquityQuery("eq", ["industry", industry])])
-    rows, offset = [], 0
+    quotes, offset = {}, 0
     while True:
         page = yf.screen(query, size=250, offset=offset, sortField="intradaymarketcap", sortAsc=False)
-        for quote in page["quotes"]:
-            market_cap = quote.get("marketCap")
-            crore = market_cap / 1e7 if market_cap else None  # 1 crore = 10 million rupees
-            rows.append((sector, industry, crore, quote["symbol"].removesuffix(".NS")))
+        quotes.update((quote["symbol"], quote) for quote in page["quotes"])
         offset += 250
         if offset >= page["total"] or not page["quotes"]:
-            return rows
+            break
+    return [(sector, industry, market_cap_cr(quote, quotes.get(symbol.removesuffix(".NS") + ".BO", {})), symbol.removesuffix(".NS"))
+            for symbol, quote in quotes.items() if symbol.endswith(".NS")]
+
+
+def market_cap_cr(nse, bse):
+    """The market cap in crore. Yahoo's NSE entry can lack it, or miss a bonus issue (LIC's of May 2026) that the BSE entry has."""
+    cap, price = nse.get("marketCap"), nse.get("regularMarketPrice")
+    # The same ticker can be another company on BSE, so the prices must agree too.
+    same_company = price and abs((bse.get("regularMarketPrice") or 0) / price - 1) < 0.05
+    if same_company and (not cap or (bse.get("sharesOutstanding") or 0) > (nse.get("sharesOutstanding") or 0)):
+        cap = bse.get("marketCap") or cap
+    return cap / 1e7 if cap else None  # 1 crore = 10 million rupees
 
 
 def industry_peers(company, universe, limit=10):

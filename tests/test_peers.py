@@ -219,6 +219,15 @@ def test_a_screen_without_debt_does_not_blank_it(db, tmp_path):
     assert store.read_table("SELECT debt_to_equity FROM stockscans_companies", path=db)["debt_to_equity"][0] == 0.5
 
 
+def test_the_bse_entry_corrects_a_missed_bonus_but_not_another_company():
+    nse = {"marketCap": 100e7, "sharesOutstanding": 10, "regularMarketPrice": 50}
+    bse = {"marketCap": 200e7, "sharesOutstanding": 20, "regularMarketPrice": 50.5}
+    assert fallback_peers.market_cap_cr(nse, bse) == 200
+    assert fallback_peers.market_cap_cr({"regularMarketPrice": 50}, bse) == 200  # no size on NSE
+    assert fallback_peers.market_cap_cr(nse, {**bse, "regularMarketPrice": 300}) == 100  # another company
+    assert fallback_peers.market_cap_cr(nse, {}) == 100 and fallback_peers.market_cap_cr({}, {}) is None
+
+
 def test_window_is_the_21_companies_around_the_company():
     ranked = list(range(30))
     assert fetch_peers.nearest(ranked, 15) == [n for n in range(5, 26) if n != 15]

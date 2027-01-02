@@ -84,7 +84,7 @@ Run the tests with:
 |---|---|
 | List of companies | NSE's public equity list |
 | Demergers, splits, bonuses | NSE's public daily files |
-| Daily prices, Nifty 50, industry, market cap | Yahoo Finance, through `yfinance` |
+| Daily prices, Nifty 50, industry, market cap | Yahoo Finance, through `yfinance`. The market cap comes from its BSE entry when the NSE entry lacks it or misses a bonus issue |
 | Peers | StockScans |
 
 Everything is stored in one SQLite file, `data/peer_risk.db`. **The dashboard only reads this file.** It never contacts Yahoo, NSE or StockScans. Results for the suggested peers are worked out in advance, so a page opens quickly. Changing the peers or dates recalculates just those few stocks.
