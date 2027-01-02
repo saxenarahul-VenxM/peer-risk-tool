@@ -120,9 +120,9 @@ A few companies start with no suggestions because neither source has an NSE peer
 - **The company overviews were written once,** in December 2026 and in our own words from Yahoo's company profiles, for the Nifty 500 (`src/about.csv`). They do not update themselves, so figures such as plant capacity get old.
 - **The backtest uses hindsight.** Today's peers are the companies that survived. Those that failed or were delisted are missing, so the results look better than a real investor's would have.
 - **Costs and taxes are ignored.**
-- **Most StockScans lists were rebuilt, not copied.** 93 companies have StockScans' own peer answer. For the rest, the same rule was applied to its screener data. Tested on those 93, the rebuilt list was identical for 89 and differed by one or two peers at the edge for 4, because the two StockScans tools quote slightly different market caps.
+- **Most StockScans lists were rebuilt, not copied.** The same rule (the 20 nearest in size in the industry) was applied to its screener data of 2 January 2027. StockScans' own peer answer was fetched for 7 companies that day, and all 7 were identical. In an earlier test on 93 companies, 89 were identical and 4 differed by one or two peers at the edge, because the two StockScans tools quote slightly different market caps.
 - **Three Nifty 500 members are not covered:** BAGMANE, BIRET and EMBASSY are not on NSE's equity list, so the search does not find them.
-- **Some peers may be missing.** The screener filter hides about 80 companies with no debt figure. The NSE-listed ones were added separately; the BSE-only ones can shift a list by a place or so.
+- **Some peers may be missing.** The screener filter hides about 100 companies with no debt figure. Those above about ₹300 crore were added separately; the smaller ones can shift a list of small companies by a place or so.
 - **A recently listed company shortens the period** for its whole group. The dates actually used are shown at the top.
 - **Standard deviation treats gains and losses alike,** and understates rare crashes.
 - **Correlation and beta change over time.** One number for five years hides that, which is why the rolling chart is there.
@@ -143,9 +143,9 @@ This refreshes the company list, industry tags, prices, indices and candles, the
 
 **Peers.** StockScans can only be reached through its signed-in Claude connector, so this step runs in a Claude chat, not on a schedule:
 
-1. Ask Claude to list every company with the StockScans screener, in market cap bands of under 200 companies each. This takes about 40 calls. Stay under 60 calls a minute, and stop for the day at any quota message.
+1. Ask Claude to list every company with the StockScans screener, in market cap bands of under 200 companies each, with the filter `Debt To Equity > -1000000` so the answers show debt. Companies with no debt figure are then missing: compare the match counts with and without that filter to find the large ones. This takes about 80 calls. Stay under 60 calls a minute, and stop for the day at any quota message.
 2. `python -m src.fetch_peers ingest FILE` saves the answers from the chat log. It can be repeated safely.
-3. `python -m src.fetch_peers check` compares the rebuilt lists with StockScans' own answers. Look into any difference before going on.
+3. Ask for a few companies' own peers (getPeers) too. `python -m src.fetch_peers check` compares the rebuilt lists with StockScans' own answers. Look into any difference before going on.
 4. `python -m src.fetch_peers build` saves the lists, and `python -m src.precompute` works out the results again.
 
 `python -m src.fetch_peers status` shows the coverage. `next 25` lists companies with no peers saved yet.

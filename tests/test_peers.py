@@ -203,6 +203,22 @@ def test_screener_never_replaces_a_getpeers_answer(db, tmp_path):
     assert "POLYCAB" not in fetch_peers.build_from_screener(db)
 
 
+def test_a_newer_screen_replaces_an_old_getpeers_answer(db, tmp_path):
+    fetch_peers.ingest(write_log(tmp_path, "POLYCAB", ANSWER), db)
+    log = write_screen_log(tmp_path, [(26603, "Polycab India Ltd", "Cables", 9, "NSE:POLYCAB"), (4679, "KEI Industries Ltd", "Cables", 8, "NSE:KEI")])
+    log.write_text(log.read_text(encoding="utf-8").replace("2026-12-27", "2027-01-02"), encoding="utf-8")
+    fetch_peers.ingest(log, db)
+    assert "POLYCAB" in fetch_peers.build_from_screener(db)
+
+
+def test_a_screen_without_debt_does_not_blank_it(db, tmp_path):
+    log = write_screen_log(tmp_path, [(4679, "KEI Industries Ltd", "Cables", 8, "NSE:KEI")])
+    lines = log.read_text(encoding="utf-8")
+    log.write_text(lines + "\n" + lines.replace("Debt To Equity", "Other"), encoding="utf-8")
+    fetch_peers.ingest(log, db)
+    assert store.read_table("SELECT debt_to_equity FROM stockscans_companies", path=db)["debt_to_equity"][0] == 0.5
+
+
 def test_window_is_the_21_companies_around_the_company():
     ranked = list(range(30))
     assert fetch_peers.nearest(ranked, 15) == [n for n in range(5, 26) if n != 15]

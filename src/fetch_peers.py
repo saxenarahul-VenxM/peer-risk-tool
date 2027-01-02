@@ -99,8 +99,10 @@ def screener_lists(path=None):
 
 
 def build_from_screener(path=None):
-    """Save peers for every company that has no getPeers answer. Returns the companies saved."""
-    fetched = store.read_table("SELECT company FROM peer_coverage WHERE status = 'done'", path=path)
+    """Save peers for every company without a getPeers answer as new as the screener data. Returns the companies saved."""
+    # an answer older than the screener data is replaced, so a refresh leaves no list behind
+    fetched = store.read_table("""SELECT company FROM peer_coverage WHERE status = 'done' AND
+                                  date_fetched >= (SELECT MAX(date_fetched) FROM stockscans_companies)""", path=path)
     already = set(fetched["company"])
     saved = []
     for company, peers in screener_lists(path):
@@ -206,7 +208,8 @@ def ingest(file, path=None):
     """Save every answer in the file. Record a quota message so the job stops for the day."""
     listed = set(store.read_table("SELECT symbol FROM universe", path=path)["symbol"])
     saved = []
-    for asked_for, answer, day in tool_answers(file):
+    # Within a day, screens that show debt come last, so one without that column cannot blank the figure.
+    for asked_for, answer, day in sorted(tool_answers(file), key=lambda item: (item[2], "Debt To Equity" in item[1])):
         if answer.startswith("## Stock screen"):
             store.write_rows("INSERT OR REPLACE INTO stockscans_companies VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                              [(*row, day) for row in parse_screen(answer)], path)
