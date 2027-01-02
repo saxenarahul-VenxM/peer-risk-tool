@@ -7,4 +7,4 @@ matplotlib>=3.10  # its charts
 pypdfium2>=5  # its preview
 yfinance>=1.0
 requests>=2.32  # lists of companies, the Nifty 500, demergers, splits and bonuses from NSE
-pytest>=8.0  # only for the tests (Streamlit restarts the app when this file changes; edit it when src/ changes; last edit 2027-01-02, sectors)
+pytest>=8.0  # only for the tests (Streamlit restarts the app when this file changes; edit it when src/ changes; last edit 2027-01-02, several changes)

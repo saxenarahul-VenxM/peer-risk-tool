@@ -727,26 +727,36 @@ if mode == OWN:
     note(FALL_NOTE)
 
     st.header("6. What if you change it?")
-    st.markdown("Buy, sell or add one stock here, only to see what it does to the risk. Your list stays as it is.")
-    place, number_place = st.columns([2, 1], vertical_alignment="bottom")
-    changed = place.selectbox("Stock to change", [*values.index, *(symbol for symbol in companies if symbol not in values.index)], index=None,
-                              format_func=label, filter_mode="contains", placeholder="One of yours, or a new one", key="change_stock")
+    st.markdown("Buy, sell or add one or more stocks here, only to see what it does to the risk. Your list stays as it is.")
+    chosen = st.multiselect("Stocks to change", [*values.index, *(symbol for symbol in companies if symbol not in values.index)],
+                            format_func=label, filter_mode="contains", select_all=False, placeholder="Yours, or new ones", key="change_stocks")
     change_blocks = []
-    if changed:
-        held = shares.get(changed, 0)
-        count = number_place.number_input(f"Shares after the change (now {held:,})", min_value=0, step=1, value=0 if held else None,
-                                          placeholder="Number", key=f"change_{changed}")
-        if count is not None and count != held:
-            new_shares = {symbol: number for symbol, number in {**shares, changed: count}.items() if number}
-            change_raw = load_prices(tuple(sorted({*shares, changed})), version)
+    if chosen:
+        change_raw = load_prices(tuple(sorted({*shares, *chosen})), version)
+        prices_now = holdings.today(change_raw, dict.fromkeys(chosen, 1))
+        changed, grid = {}, st.grid(3, min_column_width=130)
+        for symbol in chosen:
+            held = shares.get(symbol, 0)
+            with grid.cell():
+                # The key holds the old number, so that the box starts again when your list changes.
+                count = st.number_input(f"{symbol}: shares after", min_value=0, step=1, value=held or None, placeholder="Number",
+                                        key=f"change_{symbol}_{held}")
+                st.caption(f"Now {held:,}" + (f". Price: {explain.rupees(prices_now[symbol], 2)}" if symbol in prices_now else ""))
+            if count is not None and count != held:
+                changed[symbol] = count
+        if not changed:
+            note("Type how many shares you would have after the change. 0 means you sell all of them.")
+        else:
+            new_shares = {symbol: number for symbol, number in {**shares, **changed}.items() if number}
             new_values = holdings.today(change_raw, new_shares)
             before, after, unusable = holdings.before_and_after(change_raw, values, new_values, *dates)
-            if changed in unusable:
-                st.warning(f"This change cannot be measured in these dates. {changed}: {unusable[changed]}.", icon=":material/warning:")
+            if unmeasured := [f"{symbol}: {unusable[symbol]}" for symbol in changed if symbol in unusable]:
+                st.warning(f"This change cannot be measured in these dates. {'; '.join(unmeasured)}.", icon=":material/warning:")
             elif before is None or "error" in before or "error" in after:
                 st.warning("Nothing is left to measure after this change: no other stock has enough prices in these dates.", icon=":material/warning:")
             else:
-                change_text = (f"**{changed}** from {held:,} to {count:,} shares. " + explain.change_effect(before["swing"], after["swing"]))
+                change_text = (", ".join(f"**{symbol}** from {shares.get(symbol, 0):,} to {count:,} shares" for symbol, count in changed.items()) + ". "
+                               + explain.change_effect(before["swing"], after["swing"]))
                 st.info(change_text, icon=":material/compare_arrows:")
                 change_table = pd.DataFrame({name: {
                     "Worth today": explain.rupees(each["covered"]),
@@ -760,7 +770,8 @@ if mode == OWN:
                 st.table(change_table)
                 CHANGE_NOTE = (f"Both columns use the same days, {before['dates'][0]} to {before['dates'][-1]}"
                                + (f", and leave out {', '.join(unusable)}" if unusable else "") + ". "
-                               "Money from a sale leaves the portfolio, and new shares are paid with new money, so compare the % first and the ₹ second. "
+                               "If you buy for more than you sell, the rest is new money; if you sell for more, the rest leaves the portfolio. "
+                               "So compare the % first and the ₹ second. "
                                "Less risk does not make a better portfolio: this says nothing about future gains.")
                 note(CHANGE_NOTE)
                 change_blocks = [("heading", "6. What if you change it?"), ("text", change_text),

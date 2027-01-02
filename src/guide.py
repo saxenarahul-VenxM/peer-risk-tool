@@ -237,8 +237,8 @@ OWN_METHOD = """
 - **New stocks:** a stock that misses more than the first 10% of the dates, or more than three trading days in a row, is left out, and
   the page says how much of your money that is.
 - **Prices:** dividends count for stocks and not for the Nifty 50. Costs and taxes are ignored.
-- **What if you change it:** the same numbers again with the new number of shares, on the same days. Selling takes the money out of the
-  portfolio; buying brings new money in.
+- **What if you change it:** the same numbers again with the new number of shares, on the same days. If you sell for more than you buy, the rest leaves the
+  portfolio; if you buy for more, the rest is new money.
 - **Next to the indices:** every index is measured on the same days as your portfolio. Your beta to it: how much your portfolio moves, in %, when
   that index moves 1%.
 - **Your list** is kept only while the page is open. It is not stored. "Save my list" puts it in a file on your own device.

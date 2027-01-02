@@ -329,21 +329,34 @@ def test_own_portfolio_adds_up_a_sector_across_its_industries(app, pdf_calls):
 
 def test_own_portfolio_what_if(app, pdf_calls):
     own_portfolio(app, POLYCAB=10, KEI=5).run()
-    change = next(box for box in app.selectbox if box.label == "Stock to change")
-    change.set_value("KEI").run()  # one of yours: 0 shares is the first guess
+    app.multiselect(key="change_stocks").set_value(["KEI"]).run()
+    assert "0 means you sell all" in text(app) and "**KEI** from" not in text(app)  # it starts at your own number: no change yet
+    app.number_input(key="change_KEI_5").set_value(0).run()
     assert not app.exception and "**KEI** from 5 to 0 shares" in text(app)
     assert app.table[-1].value.loc["Average correlation"].tolist()[1] == "Only one stock"
-    app.number_input(key="change_KEI").set_value(50).run()
+    app.number_input(key="change_KEI_5").set_value(50).run()
     now, then = app.table[-1].value["Now"], app.table[-1].value["After the change"]
     assert now["Yearly swing"] == app.metric[0].value and now["Worth today"] != then["Worth today"]
     app.button(key="open_pdf").click().run()
     assert ("heading", "6. What if you change it?") in pdf_calls["blocks"][0]
-    next(box for box in app.selectbox if box.label == "Stock to change").set_value("ALONE").run()
+    app.multiselect(key="change_stocks").set_value(["ALONE"]).run()
     assert "shares. The yearly" not in text(app)  # nothing before a number is typed
-    app.number_input(key="change_ALONE").set_value(7).run()
+    app.number_input(key="change_ALONE_0").set_value(7).run()
     assert not app.exception and "**ALONE** from 0 to 7 shares" in text(app)
-    next(box for box in app.selectbox if box.label == "Stock to change").set_value("LATE").run()
-    app.number_input(key="change_LATE").set_value(7).run()
+    alone = app.table[-1].value["After the change"]
+    app.multiselect(key="change_stocks").set_value(["ALONE", "KEI"]).run()
+    app.number_input(key="change_KEI_5").set_value(0).run()  # a swap: both changes count together
+    assert "**ALONE** from 0 to 7 shares, **KEI** from 5 to 0 shares" in text(app)
+    assert app.table[-1].value["After the change"]["Worth today"] != alone["Worth today"]
+    own_portfolio(app, POLYCAB=10, ALONE=7).run()  # the same portfolio, put in as a list
+    swapped = app.metric[0].value
+    own_portfolio(app, POLYCAB=10, KEI=5).run()
+    app.multiselect(key="change_stocks").set_value(["ALONE", "KEI"]).run()
+    app.number_input(key="change_ALONE_0").set_value(7).run()
+    app.number_input(key="change_KEI_5").set_value(0).run()
+    assert app.table[-1].value["After the change"]["Yearly swing"] == swapped
+    app.multiselect(key="change_stocks").set_value(["LATE"]).run()
+    app.number_input(key="change_LATE_0").set_value(7).run()
     assert not app.exception and "cannot be measured in these dates. LATE" in app.warning[-1].value
     assert app.session_state["holdings"] == ["POLYCAB", "KEI"] and app.session_state["shares_KEI"] == 5
 
@@ -368,7 +381,8 @@ def test_own_portfolio_next_to_indices(app, pdf_calls):
 
 def test_own_portfolio_when_everything_is_sold(app):
     own_portfolio(app, POLYCAB=10).run()
-    next(box for box in app.selectbox if box.label == "Stock to change").set_value("POLYCAB").run()
+    app.multiselect(key="change_stocks").set_value(["POLYCAB"]).run()
+    app.number_input(key="change_POLYCAB_10").set_value(0).run()
     assert not app.exception and "Nothing is left to measure" in app.warning[-1].value
 
 
